@@ -87,7 +87,94 @@ final class Text
         return $end;
     }
 
-    /** The text runs of $s with tags, comments and invisible content removed, whitespace not yet collapsed. */
+    /**
+     * Whether the markup at $s[$i] ('<') is a tag that separates words in the one-line text, as in jsoup's text():
+     * <br>, a block element or a table cell, opening or closing. Comments, declarations, inline and unknown tags do not.
+     */
+    public static function separatesWords(string $s, int $i): bool
+    {
+        $start = $i + 1;
+        if (($s[$start] ?? '') === '/') {
+            $start++;
+        }
+        $len = strspn($s, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', $start);
+        if ($len === 0) {
+            return false;
+        }
+        $key = Parser::lookupTagAt($s, $start, $start + $len);
+        return $key >= 0 && TextLines::separatesWords($key);
+    }
+
+    /** Whether trimmed text has whitespace to collapse: a line break, tab or other space than ' ', or two spaces in a row. */
+    public static function needsCollapse(string $s): bool
+    {
+        if (strpbrk($s, self::SPACE_BYTES) === false) {
+            return false;
+        }
+        return preg_match('/(?! )' . Chars::UNICODE_SPACE . '| ' . Chars::UNICODE_SPACE . '/', $s) === 1;
+    }
+
+    /** +1 for an opening pre, listing or plaintext at $s[$i], -1 for a closing one, 0 otherwise. */
+    private static function preTag(string $s, int $i): int
+    {
+        if (preg_match('/\G<(\/?)([a-zA-Z]+)/', $s, $m, 0, $i) !== 1) {
+            return 0;
+        }
+        return in_array(strtolower($m[2]), ['pre', 'listing', 'plaintext'], true) ? ($m[1] === '/' ? -1 : 1) : 0;
+    }
+
+    /**
+     * The one-line text of $s where <pre> keeps its whitespace ($inPre: $s itself is in one): the text outside pre
+     * collapsed, inside as written; the rare, slow way.
+     */
+    private static function stripTagsPre(string $s, bool $inPre): string
+    {
+        $pieces = []; // [text, keep whitespace]
+        $depth = $inPre ? 1 : 0;
+        $n = strlen($s);
+        $from = 0;
+        for ($lt = strpos($s, '<'); $lt !== false; $lt = $lt < $n ? strpos($s, '<', $lt) : false) {
+            if (!Parser::isMarkupStart($s, $lt, $n)) {
+                $lt++;
+                continue;
+            }
+            $pieces[] = [substr($s, $from, $lt - $from), $depth > 0];
+            $last = self::skipMarkup($s, $lt);
+            if ($last < 0) {
+                $from = $n;
+                break;
+            }
+            if (!$inPre) {
+                $depth = max(0, $depth + self::preTag($s, $lt));
+            }
+            if (self::separatesWords($s, $lt)) {
+                $pieces[] = [' ', false];
+            }
+            $from = $last + 1;
+            $lt = $from;
+        }
+        if ($from < $n) {
+            $pieces[] = [substr($s, $from), $depth > 0];
+        }
+        $out = '';
+        foreach ($pieces as [$text, $keep]) {
+            if (!$keep) {
+                $text = preg_replace(self::SPACE_RUNS, ' ', $text);
+                if (str_starts_with($text, ' ') && ($out === '' || preg_match('/' . Chars::UNICODE_SPACE . '$/', $out) === 1)) {
+                    $text = substr($text, 1);
+                }
+            } elseif ($out === '') {
+                $text = preg_replace('/^' . Chars::UNICODE_SPACE . '+/', '', $text);
+            }
+            $out .= $text;
+        }
+        return preg_replace('/' . Chars::UNICODE_SPACE . '+$/', '', $out);
+    }
+
+    /**
+     * The text runs of $s with tags, comments and invisible content removed, whitespace not yet collapsed; a ' ' for
+     * each tag that separates words (collapsed with the whitespace around it).
+     */
     private static function textRuns(string $s): string
     {
         $lt = strpos($s, '<');
@@ -107,6 +194,9 @@ final class Text
             if ($last < 0) {
                 return $out; // an unterminated tag: the rest is markup
             }
+            if (self::separatesWords($s, $lt)) {
+                $out .= ' ';
+            }
             $from = $last + 1;
             $lt = strpos($s, '<', $from);
         } while ($lt !== false);
@@ -122,13 +212,18 @@ final class Text
         return trim(preg_replace(self::SPACE_RUNS, ' ', $s), ' ');
     }
 
-    /** The visible text of an HTML fragment. */
-    public static function clearTags(string $s): string
+    /**
+     * The visible text of an HTML fragment in one line, as jsoup's text(): <br>, blocks and table cells separate words,
+     * inline tags do not, whitespace collapsed; inside <pre> whitespace is kept.
+     */
+    public static function clearTags(string $s, bool $inPre = false): string
     {
         if ($s === '') {
             return '';
         }
-        $text = self::collapse(self::textRuns($s));
+        $text = $inPre || preg_match('/<(?:pre|listing|plaintext)\b/i', $s) === 1
+            ? self::stripTagsPre($s, $inPre)
+            : self::collapse(self::textRuns($s));
         return str_contains($text, '&') ? Decode::decode($text, false) : $text;
     }
 
@@ -138,7 +233,10 @@ final class Text
         if ($value === '' || $expected === '') {
             return false;
         }
-        // whitespace is collapsed even where text() keeps it (a tag without children), as the .NET version compares
+        // <pre> keeps its whitespace in text() and raw text is as written: compare with text() itself
+        if ($n->exactTextOnly()) {
+            return $n->text() === $expected;
+        }
         $text = self::collapse(self::textRuns($value));
         $amp = strpos($text, '&');
         if ($amp === false) {

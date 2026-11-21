@@ -51,6 +51,16 @@ final class TextLines
         return self::$kinds;
     }
 
+    /**
+     * Whether the tag (a key of TagNames) separates words in the one-line text of text(), as in jsoup's text():
+     * <br>, block elements, p/h1-h6 and table cells. The same tags as the line breaks here.
+     */
+    public static function separatesWords(int $key): bool
+    {
+        $k = self::kinds()[$key] ?? 0;
+        return $k === self::BREAK_LINE || $k === self::BREAK_PARAGRAPH || $k === self::BREAK_SPACE;
+    }
+
     /** Writes text, collapsing whitespace and turning requested breaks into trimmed lines. */
     private function chars(string $s): void
     {

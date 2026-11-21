@@ -24,6 +24,28 @@ final class ApiTest extends TestCase
     }
 
     // The shortcuts on the books page give what the scraper code of the .NET examples expects.
+    /** text() is the visible text in one line, as jsoup's text() (the cases of TextOneLineTests in the .NET version). */
+    public function testTextIsOneLine(): void
+    {
+        $cases = [
+            ['line1<br>line2', 'line1 line2'], ['line1<br><br><br>line2', 'line1 line2'], ['line1 <br> line2', 'line1 line2'],
+            ['line1<BR/>line2', 'line1 line2'], ['<p>a</p><p>b</p>', 'a b'], ['<ul><li>a</li><li>b</li></ul>', 'a b'],
+            ['<table><tr><td>Price</td><td>100</td></tr></table>', 'Price 100'], ['<h1>Title</h1>text', 'Title text'],
+            ['a<span>b</span>c', 'abc'], ['a<my-widget>b</my-widget>', 'ab'], ["a\nb", 'a b'], ["a\r\n\t  b", 'a b'],
+            ['a<!-- c -->b', 'ab'], ['<p>a</p><script>x()</script><p>b</p>', 'a b'], ['a &amp; b', 'a & b'],
+            ["x<pre>a\n  b</pre>y", "x a\n  b y"],
+        ];
+        foreach ($cases as [$html, $text]) {
+            $doc = HtmlDocument::parse("<div>$html</div>");
+            $this->assertSame($text, $doc->find(Query::by(Tag::Div))->text(), $html);
+            $this->assertCount(1, $doc->findAll(Query::by(Tag::Div)->text($text)), "text query $html");
+        }
+        $doc = HtmlDocument::parse("<span>a\n   b</span><pre>c\n  d</pre><textarea>e\n  f</textarea>");
+        $this->assertSame('a b', $doc->find(Query::by(Tag::Span))->text());
+        $this->assertSame("c\n  d", $doc->find(Query::by(Tag::Pre))->text());
+        $this->assertSame("e\n  f", $doc->find(Query::by(Tag::Textarea))->text());
+    }
+
     public function testShortcuts(): void
     {
         $doc = HtmlDocument::parse(self::fixture('books/index.html'), 'https://books.toscrape.com/index.html');
@@ -106,7 +128,7 @@ final class ApiTest extends TestCase
         $this->assertSame("a &\u{a0}b d©2024", $doc->cssFirst('div')->text(), '&nbsp; is a no-break space');
         $this->assertSame('a < b', $doc->cssFirst('title')->text());
         $this->assertSame(' c ', $doc->xpathValue('//comment()'));
-        $this->assertSame("onetwo\u{a0}three", Html::toText('<p>one</p><p>two&nbsp;three</p>'));
+        $this->assertSame("one two\u{a0}three", Html::toText('<p>one</p><p>two&nbsp;three</p>')); // paragraphs separate words, as in jsoup
         $this->assertSame("one\n\ntwo\nthree\n\nx y", Html::toTextLineBreaks('<p>one</p><p>two<br>three</p><td>x</td><td>y</td>'));
         $this->assertSame('<AB&bogus;', Html::decode('&lt;&#x41;&#66;&bogus;'));
     }

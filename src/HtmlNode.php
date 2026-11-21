@@ -112,17 +112,52 @@ final class HtmlNode implements \Stringable
     }
 
     /**
-     * The visible text with entities decoded. With child tags: tags, comments and the content of script, style,
-     * noscript, template, noframes, noembed removed, whitespace collapsed; without: the inner text as is (trimmed).
+     * The visible text in one line with entities decoded, as jsoup's text(): tags, comments and the content of script,
+     * style, noscript, template, noframes, noembed removed; <br>, block elements and table cells separate words
+     * ("a<br>b": "a b"), inline tags do not ("a<b>b</b>": "ab"); whitespace, line breaks included, collapsed to one
+     * space and trimmed. Inside <pre> whitespace is kept; script, style, textarea, title, ... are their content as
+     * written.
      */
     public function text(): string
     {
         $body = $this->body();
-        // No child tags and no '<' at all: the body is the text, except in script, style, textarea, title, ...
-        if (!$this->hasChildren() && (!str_contains($body, '<') || isset(Parser::RAW_TEXT_ENDS[$this->key]))) {
+        $leaf = !$this->hasChildren();
+        // script, style, textarea, title, ... without child tags: their content is text as written
+        if ($leaf && isset(Parser::RAW_TEXT_ENDS[$this->key])) {
             return strpbrk($body, "&\r") === false ? $body : Decode::decode($body, false);
         }
-        return Text::clearTags($body);
+        // no child tags, no '<' and no whitespace to collapse: the body is the text
+        $plain = $leaf && !str_contains($body, '<');
+        if ($plain && !Text::needsCollapse($body)) {
+            return strpbrk($body, "&\r") === false ? $body : Decode::decode($body, false);
+        }
+        // <pre> and what is in it keep their whitespace (looked up only when there is whitespace to keep)
+        $inPre = $this->inPre();
+        if ($plain && $inPre) {
+            return strpbrk($body, "&\r") === false ? $body : Decode::decode($body, false);
+        }
+        return Text::clearTags($body, $inPre);
+    }
+
+    /** @internal Whether the tag is pre, listing or plaintext, or inside one. */
+    public function inPre(): bool
+    {
+        if (!$this->doc->hasPre()) {
+            return false;
+        }
+        $pre = [TagNames::KEYS['pre'], TagNames::KEYS['listing'], TagNames::KEYS['plaintext']];
+        for ($i = $this->index; $i >= 0; $i = $this->doc->parents[$i]) {
+            if (in_array($this->doc->keys[$i], $pre, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @internal Whether text() must be compared as a whole: raw text, or a page with pre. */
+    public function exactTextOnly(): bool
+    {
+        return (!$this->hasChildren() && isset(Parser::RAW_TEXT_ENDS[$this->key])) || $this->doc->hasPre();
     }
 
     /**

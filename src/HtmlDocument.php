@@ -68,6 +68,22 @@ final class HtmlDocument implements \IteratorAggregate, \Countable
     public readonly array $innerEnds;
     /** @internal the number of tags */
     public readonly int $size;
+    /** whether the page has a pre, listing or plaintext (see hasPre) */
+    private ?bool $hasPre = null;
+
+    /**
+     * @internal Whether the page has a pre, listing or plaintext, looked up once: most pages have none, and then text()
+     * does not look for one around each tag.
+     */
+    public function hasPre(): bool
+    {
+        if ($this->hasPre === null) {
+            $keys = array_flip($this->keys);
+            $this->hasPre = isset($keys[TagNames::KEYS['pre']]) || isset($keys[TagNames::KEYS['listing']])
+                || isset($keys[TagNames::KEYS['plaintext']]);
+        }
+        return $this->hasPre;
+    }
 
     /**
      * @internal the tag objects made so far
