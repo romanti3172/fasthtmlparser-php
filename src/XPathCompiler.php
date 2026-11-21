@@ -590,7 +590,9 @@ final class XPathCompiler
             $steps = $this->parseRelativeSteps($steps, true);
         } else {
             if (!self::canStartStep($this->peek(0))) {
-                $this->fail('unexpected ' . $this->describe($this->peek(0)));
+                $this->fail($this->peek(0)['k'] === self::T_END
+                    ? 'unexpected end of the expression'
+                    : 'unexpected ' . $this->describe($this->peek(0)));
             }
             $steps = $this->parseRelativeSteps($steps, false);
         }

@@ -161,6 +161,12 @@ final class ApiTest extends TestCase
         $this->assertSame('true', $doc->xpathValue('boolean(//dl)'));
         // an attribute read as a string is decoded
         $this->assertSame('1', HtmlDocument::parse('<a title="x &amp; y">a</a>')->xpathValue("count(//a[contains(@title, 'x & y')])"));
+        try {
+            $doc->xpath('//a[');
+            $this->fail('no error');
+        } catch (XPathException $e) {
+            $this->assertStringContainsString('unexpected end of the expression', $e->getMessage());
+        }
         $this->expectException(XPathException::class);
         $doc->xpath('count(//a)'); // a number is not tags
     }
