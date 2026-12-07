@@ -4,7 +4,7 @@
     "type": "library",
     "keywords": ["html", "parser", "xpath", "css", "selector", "scraping", "dom"],
     "homepage": "https://github.com/romanti3172/fasthtmlparser-php",
-    "license": "LicenseRef-z3l-FastHtmlParser",
+    "license": "PolyForm-Small-Business-1.0.0",
     "authors": [
         {
             "name": "z3l",
