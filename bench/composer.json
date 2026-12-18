@@ -10,6 +10,8 @@
         "symfony/dom-crawler": "^7.3"
     },
     "require-dev": {
-        "league/html-to-markdown": "^5.2"
+        "league/html-to-markdown": "^5.2",
+        "ezyang/htmlpurifier": "^4.18",
+        "symfony/html-sanitizer": "^7.3"
     }
 }

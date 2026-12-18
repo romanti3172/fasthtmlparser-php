@@ -10,14 +10,15 @@ use Z3l\FastHtmlParser\Html;
 use Z3l\FastHtmlParser\HtmlDocument;
 use Z3l\FastHtmlParser\HtmlForm;
 use Z3l\FastHtmlParser\MarkdownOptions;
+use Z3l\FastHtmlParser\SanitizeOptions;
 
 /**
  * The features built on the parser, compared with what z3l.FastHtmlParser (.NET) makes of the same pages
  * (tools/conformance/Features.cs; the format is described in tools/conformance/README.md). Tags are named by their
  * index in document order. Two sets of pages: the parser's conformance pages (testdata/conformance/input, expected in
  * testdata/features/expected-conformance) and the pages made from the .NET feature tests (testdata/features/input,
- * expected in testdata/features/expected). This port has attributes(), forms and markdown() so far: the other fields of
- * the data (Sanitize, JSON-LD, Article) are not read yet.
+ * expected in testdata/features/expected). This port has attributes(), forms, markdown() and sanitize() so far: the
+ * other fields of the data (JSON-LD, Article) are not read yet.
  */
 final class FeatureConformanceTest extends TestCase
 {
@@ -88,6 +89,47 @@ final class FeatureConformanceTest extends TestCase
         foreach ($scopes as $k => $n) {
             $this->assertSame($want['scopes'][$k], [$n->index(), $n->markdown(), $n->markdown($plain)], 'scope ' . $n->index());
         }
+    }
+
+    /**
+     * sanitize(): the page with the default options and with the two sets of Features.cs, Html::sanitize() of the
+     * source (no page URL), and the same blocks as for markdown().
+     */
+    #[DataProvider('pages')]
+    public function testSanitize(string $input, string $expected): void
+    {
+        $want = json_decode(file_get_contents(self::DATA . $expected), true, 512, JSON_THROW_ON_ERROR)['sanitize'];
+        $html = file_get_contents(self::DATA . $input);
+        $doc = HtmlDocument::parse($html, self::PAGE_URL);
+
+        $this->assertSame($want['page'], $doc->sanitize(), 'page');
+        $this->assertSame($want['pageA'], $doc->sanitize(self::sanitizeA()), 'pageA');
+        $this->assertSame($want['pageB'], $doc->sanitize(self::sanitizeB()), 'pageB');
+        $this->assertSame($want['text'], Html::sanitize(str_starts_with($html, "\xEF\xBB\xBF") ? substr($html, 3) : $html), 'text');
+
+        $scopes = array_slice($doc->css('article, main, table, ul, ol, blockquote, pre, dl, form, p'), 0, 6);
+        $this->assertSame(array_map(static fn (array $s): int => $s[0], $want['scopes']), array_map(static fn ($n): int => $n->index(), $scopes), 'scope tags');
+        foreach ($scopes as $k => $n) {
+            $this->assertSame($want['scopes'][$k], [$n->index(), $n->sanitize()], 'scope ' . $n->index());
+        }
+    }
+
+    /** SanitizeA() of Features.cs. */
+    private static function sanitizeA(): SanitizeOptions
+    {
+        $options = new SanitizeOptions(linkRel: 'nofollow noopener');
+        unset($options->allowedAttributes['style']);
+        $options->allowedTags['iframe'] = true;
+        unset($options->removedWithContent['iframe']);
+        $options->allowedSchemes['ftp'] = true;
+        unset($options->allowedCssProperties['color']);
+        return $options;
+    }
+
+    /** SanitizeB() of Features.cs. */
+    private static function sanitizeB(): SanitizeOptions
+    {
+        return new SanitizeOptions(allowDataAttributes: true, allowDataImages: true, absoluteUrls: false);
     }
 
     /** @return list<array{int, list<array{string, string, string, bool}>}> */

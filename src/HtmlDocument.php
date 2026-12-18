@@ -264,6 +264,36 @@ final class HtmlDocument implements \IteratorAggregate, \Countable
         return array_map(static fn (HtmlNode $f): HtmlForm => new HtmlForm($f), $this->findAll(Query::by(Tag::Form)));
     }
 
+    // ----- Sanitize -----
+
+    /**
+     * The whole document as safe HTML, to put in a page (comments, posts, e-mails, scraped content): only the allowed
+     * tags, attributes, URL schemes and CSS properties are kept, see SanitizeOptions.
+     *
+     * - The result is written anew, never copied: kept tags by their lower-case names with their kept attributes in
+     *   double quotes, text and attribute values decoded and escaped, every opened element closed (and the end tags a
+     *   browser would imply written where it would imply them). Comments, end tags without a start and broken markup
+     *   give nothing.
+     * - Scripts, event handlers (on*), javascript: and other URLs with a scheme that is not allowed, CSS with url() or
+     *   expression(), svg, math, style, template and the other tags whose content a browser does not read as HTML are
+     *   never written.
+     * - A tag that is not allowed is left out and its text stays; script, style, form controls, frames, media and the
+     *   like are left out with their content (SanitizeOptions::$removedWithContent).
+     * - With a page URL (HtmlDocument::parse($html, $url)) relative links and images are made absolute.
+     *
+     * One pass over the tags as the parser recorded them; the time grows linearly with the size of the HTML.
+     *
+     *     $safe = HtmlDocument::parse($userHtml)->sanitize();
+     *
+     *     $options = new SanitizeOptions(linkRel: 'nofollow noopener');
+     *     unset($options->allowedAttributes['style']);
+     *     $comment = HtmlDocument::parse($userHtml, 'https://example.com/post/1')->sanitize($options);
+     */
+    public function sanitize(?SanitizeOptions $options = null): string
+    {
+        return Sanitizer::document($this, $options);
+    }
+
     // ----- Markdown -----
 
     /**

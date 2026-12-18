@@ -19,4 +19,5 @@ final class Url
     public string $rawQuery = '';
     public string $fragment = ''; // decoded
     public string $rawFragment = '';
+    public bool $forceFragment = false; // an empty fragment written as '#': System.Uri keeps it
 }

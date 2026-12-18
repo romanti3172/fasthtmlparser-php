@@ -33,6 +33,18 @@ final class Html
         return $html === '' ? '' : HtmlDocument::parse($html)->markdown($options);
     }
 
+    /**
+     * Makes untrusted HTML safe to put in a page: only the allowed tags, attributes, URL schemes and CSS properties are
+     * kept; see HtmlDocument::sanitize() and SanitizeOptions. To make relative links absolute, parse the page with its
+     * URL and call sanitize() on the document.
+     *
+     *     Html::sanitize('<p onclick="steal()">Hi <script>alert(1)</script></p>');   // "<p>Hi </p>"
+     */
+    public static function sanitize(string $html, ?SanitizeOptions $options = null): string
+    {
+        return $html === '' ? '' : HtmlDocument::parse($html)->sanitize($options);
+    }
+
     /** Decodes the HTML character references in text (&amp;amp;, &amp;#169;, ...); CR LF and a lone CR become LF. */
     public static function decode(string $text): string
     {

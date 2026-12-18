@@ -114,6 +114,33 @@ final class Parser
         self::$ready = true;
     }
 
+    /** @internal Whether the tag has no content (HTML5 void elements and declarations). */
+    public static function isVoid(int $key): bool
+    {
+        if (!self::$ready) {
+            self::init();
+        }
+        return $key >= 0 && (self::$flags[$key] & self::F_VOID) !== 0;
+    }
+
+    /**
+     * @internal The tags that the start of a $key tag ends by the HTML rules (a block ends a <p>, an <li> the <li>
+     * before it, ...): the rule for an open <p> and the rule of the tag itself, each null when there is none. A rule
+     * has its targets ('t'), the elements that stop the search for them ('s') and the target keys ('k').
+     *
+     * @return array{?array{t: array<int, true>, s: array<int, true>, k: list<int>}, ?array{t: array<int, true>, s: array<int, true>, k: list<int>}}
+     */
+    public static function impliedEnds(int $key): array
+    {
+        if (!self::$ready) {
+            self::init();
+        }
+        if ($key < 0) {
+            return [null, null];
+        }
+        return [(self::$flags[$key] & self::F_CLOSES_P) !== 0 ? self::$pRule : null, self::$rules[$key] ?? null];
+    }
+
     /** Finds the tag name $s[$from, $to) case-insensitively (ASCII); -1 for a name that is not a known tag. */
     public static function lookupTagAt(string $s, int $from, int $to): int
     {
