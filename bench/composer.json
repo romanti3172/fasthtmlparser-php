@@ -8,5 +8,8 @@
         "simplehtmldom/simplehtmldom": "^2.0@RC",
         "symfony/css-selector": "^7.3",
         "symfony/dom-crawler": "^7.3"
+    },
+    "require-dev": {
+        "league/html-to-markdown": "^5.2"
     }
 }

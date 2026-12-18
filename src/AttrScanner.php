@@ -17,11 +17,10 @@ final class AttrScanner
     public int $valueStart = -1; // -1: no value
     public int $valueLength = 0;
 
-    public function __construct(HtmlNode $n)
+    /** The attributes of the opening tag that starts at $start ('<') and ends at $end ('>'). */
+    public function __construct(string $src, int $start, int $end)
     {
-        $src = $n->doc->source;
-        $end = Attrs::openTagEnd($n);
-        $i = $n->start + 1; // skip '<' and the name
+        $i = $start + 1; // skip '<' and the name
         if ($i < $end) {
             $i += strcspn($src, " \t\n\x0b\x0c\r/>", $i, $end - $i);
         }

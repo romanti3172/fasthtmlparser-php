@@ -23,6 +23,16 @@ final class Html
         return TextLines::clearTagsLineBreaks($html);
     }
 
+    /**
+     * Converts HTML to Markdown: headings, lists, links, images, tables, code blocks, quotes and emphasis; see
+     * HtmlDocument::markdown(). To make the links absolute, parse the page with its URL and call markdown() on the
+     * document: HtmlDocument::parse($html, $url)->markdown().
+     */
+    public static function toMarkdown(string $html, ?MarkdownOptions $options = null): string
+    {
+        return $html === '' ? '' : HtmlDocument::parse($html)->markdown($options);
+    }
+
     /** Decodes the HTML character references in text (&amp;amp;, &amp;#169;, ...); CR LF and a lone CR become LF. */
     public static function decode(string $text): string
     {

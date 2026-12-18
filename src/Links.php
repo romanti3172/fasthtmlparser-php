@@ -136,6 +136,27 @@ final class Links
         return true;
     }
 
+    /**
+     * The part as written, with a percent-escape for each byte that cannot stand there as it is: what System.Uri
+     * writes where net/url would escape the whole part anew. The chars of the part (a space excepted) and its escapes
+     * stay as written: "(" is not made "%28", "%2F" is not made "/"; a control char stays as it is.
+     */
+    private static function escapeInvalid(string $s, int $mode): string
+    {
+        $out = '';
+        $from = 0;
+        $n = strlen($s);
+        for ($i = 0; $i < $n; $i++) {
+            $c = ord($s[$i]);
+            if ($c < 0x20 || $c === 0x7f || str_contains("!$&'()*+,;=:@[]%", $s[$i]) || !self::shouldEscape($c, $mode)) {
+                continue;
+            }
+            $out .= substr($s, $from, $i - $from) . '%' . self::UPPER_HEX[$c >> 4] . self::UPPER_HEX[$c & 15];
+            $from = $i + 1;
+        }
+        return $from === 0 ? $s : $out . substr($s, $from);
+    }
+
     // ----- parsing -----
 
     /** @return array{string, string} the scheme and the rest */
@@ -172,10 +193,11 @@ final class Links
 
     private static function escapedPath(Url $u): string
     {
-        if ($u->rawPath !== '' && self::validEncoded($u->rawPath, self::MODE_PATH)) {
+        if ($u->rawPath !== '') {
             try {
                 if (self::unescape($u->rawPath, self::MODE_PATH) === $u->path) {
-                    return $u->rawPath;
+                    return self::validEncoded($u->rawPath, self::MODE_PATH)
+                        ? $u->rawPath : self::escapeInvalid($u->rawPath, self::MODE_PATH);
                 }
             } catch (\UnexpectedValueException) {
                 // fall through
@@ -189,10 +211,11 @@ final class Links
 
     private static function escapedFragment(Url $u): string
     {
-        if ($u->rawFragment !== '' && self::validEncoded($u->rawFragment, self::MODE_FRAGMENT)) {
+        if ($u->rawFragment !== '') {
             try {
                 if (self::unescape($u->rawFragment, self::MODE_FRAGMENT) === $u->fragment) {
-                    return $u->rawFragment;
+                    return self::validEncoded($u->rawFragment, self::MODE_FRAGMENT)
+                        ? $u->rawFragment : self::escapeInvalid($u->rawFragment, self::MODE_FRAGMENT);
                 }
             } catch (\UnexpectedValueException) {
                 // fall through
@@ -258,10 +281,10 @@ final class Links
     }
 
     /** net/url Parse. */
-    private static function parseUrl(string $rawUrl): Url
+    private static function parseUrl(string $rawUrl, bool $allowControl = false): Url
     {
         $hash = strpos($rawUrl, '#');
-        $u = self::parseNoFragment($hash === false ? $rawUrl : substr($rawUrl, 0, $hash));
+        $u = self::parseNoFragment($hash === false ? $rawUrl : substr($rawUrl, 0, $hash), $allowControl);
         if ($hash !== false) {
             $frag = substr($rawUrl, $hash + 1);
             $u->fragment = self::unescape($frag, self::MODE_FRAGMENT);
@@ -270,9 +293,9 @@ final class Links
         return $u;
     }
 
-    private static function parseNoFragment(string $raw): Url
+    private static function parseNoFragment(string $raw, bool $allowControl): Url
     {
-        if (preg_match('/[\x00-\x1f\x7f]/', $raw)) {
+        if (!$allowControl && preg_match('/[\x00-\x1f\x7f]/', $raw)) {
             throw new \UnexpectedValueException('invalid control character in URL');
         }
         $u = new Url();
@@ -547,9 +570,33 @@ final class Links
             return $link;
         }
         try {
-            return self::displayString(self::resolveReference($base, self::parseUrl(Chars::trimSpace($link))));
+            return self::displayString(self::resolveReference($base, self::parseReference(Chars::trimSpace($link))));
         } catch (\UnexpectedValueException) {
             return $link;
+        }
+    }
+
+    /**
+     * A link to resolve against the page. System.Uri reads a link without a scheme as a path relative to the page also
+     * where net/url refuses it: with a control char in it (kept as it is) or with ':' in its first segment
+     * ("java script:x", ":x"; RFC 3986 writes such a path as "./java script:x").
+     */
+    private static function parseReference(string $link): Url
+    {
+        try {
+            return self::parseUrl($link);
+        } catch (\UnexpectedValueException $e) {
+            try {
+                if (self::getScheme($link)[0] !== '') {
+                    throw $e;
+                }
+            } catch (\UnexpectedValueException) {
+                // ":x": no scheme either
+            }
+            if ($link !== '' && $link[0] !== '/' && $link[0] !== '?' && $link[0] !== '#') {
+                $link = './' . $link;
+            }
+            return self::parseUrl($link, true);
         }
     }
 

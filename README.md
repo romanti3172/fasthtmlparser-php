@@ -11,9 +11,9 @@ becomes a flat list of tags that hold only positions in the source. Text, attrib
 ask for them, and the values are substrings of the page.
 
 Ported so far: the parser, attributes (`attributes()` too), HTML5 entities, visible text and text with line breaks,
-`find` / `findAll`, navigation, links, XPath 1.0, CSS selectors, the one-call shortcuts and **forms** (`form()`,
-`forms()`, the fields a browser submits). Markdown, Sanitize, JSON-LD and `Article()` of the .NET version are not
-ported yet. There are also ports for
+`find` / `findAll`, navigation, links, XPath 1.0, CSS selectors, the one-call shortcuts, **forms** (`form()`,
+`forms()`, the fields a browser submits) and **HTML to Markdown** (`markdown()`). Sanitize, JSON-LD and `Article()` of
+the .NET version are not ported yet. There are also ports for
 [Go](https://github.com/romanti3172/fasthtmlparser), [JavaScript](https://github.com/romanti3172/fasthtmlparser-js),
 [Rust](https://github.com/romanti3172/fasthtmlparser-rs), [Python](https://github.com/romanti3172/fasthtmlparser-py)
 and [Java](https://github.com/romanti3172/fasthtmlparser-java).
@@ -131,6 +131,48 @@ outside the form with `form="id"` belong to it, and submit buttons are sent only
 sends `name.x=0` and `name.y=0`). File inputs are left out. `controls()` lists the controls of the form, `enctype()`
 gives the encoding. `HtmlForm::encode()` keeps the order and the repeated names, which `http_build_query()` would not.
 
+## Markdown
+
+`markdown()` gives a page, or any part of it, as Markdown: for a language model, a search index, a note to keep.
+
+```php
+use Z3l\FastHtmlParser\{Html, HtmlDocument, MarkdownOptions, Query, Tag};
+
+$doc = HtmlDocument::parse($html, 'https://example.com/blog/post');
+
+$page = $doc->markdown();                                     // the whole page
+$article = $doc->find(Query::by(Tag::Article))?->markdown();  // one part of it
+$specs = $doc->cssFirst('table.specs')?->markdown();          // "| Name | Value |\n| --- | --- |\n| ..."
+
+// only the text and its structure: less to read for a language model
+$text = $doc->find(Query::by(Tag::Main))?->markdown(new MarkdownOptions(links: false, images: false));
+
+Html::toMarkdown('<h2>Title</h2><p>Some <b>bold</b> text</p>');   // "## Title\n\nSome **bold** text"
+```
+
+- Headings, paragraphs, line breaks, emphasis, strikethrough, quotes, rules, nested lists (numbered from their `start`,
+  task lists with checkboxes), definition lists, code spans, code blocks with their language (`class="language-…"`),
+  links and images with their titles.
+- A table of data becomes a GitHub table: `colspan` and `rowspan` keep the columns in place, and a table without
+  a heading row gets an empty one. A table that only lays out a page (a table inside it, a single column,
+  `role="presentation"`) is written as the blocks in its cells.
+- Only what a browser shows: `head`, `script`, `style`, `noscript`, `template`, comments, `svg` and form controls
+  are left out.
+- Links and images are absolute when the document has a page URL, the same addresses as `href()` / `src()` give.
+  An image that a script loads on scroll is taken from `data-src`; a link without an address or with a script
+  is written as its text.
+- Text gets a backslash only where Markdown would read it as its own: `snake_case`, `2 * 3`, `[1]` and `AT&T` stay as
+  they are; `*text*`, or a line that starts with `#`, `-` or `1.`, is escaped.
+- The Markdown renders as the page reads. Emphasis that Markdown would not take for emphasis (`**Note:**text`,
+  `文**「字」**文`) gets an empty comment next to it, two lists in a row get different markers, a link around
+  several blocks becomes a link in each of them.
+- One pass over the parsed tags, no object per tag, linear time on any markup. Lines end with LF; the result has
+  no line break at its start or end. `Html::toMarkdown()` converts a fragment without a page URL: links stay as
+  written.
+
+The output is byte for byte the output of the .NET version (see below), so the same page gives the same Markdown in
+every language.
+
 ## Same results as the .NET version
 
 The conformance tests compare the port with z3l.FastHtmlParser 1.4.1 (.NET) on 121 pages: the test fixtures, the
@@ -151,6 +193,11 @@ page cut off, and copies saved with CR LF and with a lone CR.
   with no submitter and with each control as the submitter) and the form of every tag, on the 121 pages above and on
   492 pages made from the HTML of the .NET feature tests; compared with z3l.FastHtmlParser's current sources
   (`testdata/features`, which also holds the data of the features not ported yet).
+- `FeatureConformanceTest::testMarkdown`: `markdown()` of each of the 613 pages with the default options, without links
+  and images and without images, `Html::toMarkdown()` of the source, and `markdown()` of the first blocks of each kind
+  (`article, main, table, ul, ol, blockquote, pre, dl, form, p`) with and without links: 3,065 strings, all identical.
+  `MarkdownTest` has the cases of the .NET unit tests and the Markdown the .NET version saved for the fixture pages,
+  `MarkdownHardeningTest` the hostile markup (100,000-deep nesting, huge tables, long runs of special chars).
 
 All pass, with one documented exception: on the page nested 600 levels deep, where the .NET result depends on the
 order of an unstable sort.
@@ -160,8 +207,10 @@ and Python ports: `substr($doc->source(), $tag->start(), ...)` works with them. 
 units; the conformance data holds byte offsets, so every port is checked against the same numbers.) XPath counts as
 .NET does: `string-length()` gives UTF-16 units (an emoji is 2), `substring()` and `translate()` work on characters.
 Intended differences: `textLineBreaks()` joins lines with `"\n"` on every OS (.NET uses `Environment.NewLine`), and a
-missing value is `""` where .NET returns null. Links resolved against the page are written as .NET's `System.Uri`
-writes them (host in lower case, no default port, readable escapes); absolute links are returned as written.
+missing value is `""` where .NET returns null (`Html::toMarkdown('')` too). Links resolved against the page are written
+as .NET's `System.Uri` writes them (host in lower case, no default port, readable escapes, the chars of the link kept
+as written, a control char or a `:` in the first segment of a relative link too); absolute links are returned as
+written.
 
 The expected output in `testdata/conformance` and `testdata/features` is produced by `tools/conformance`, a small .NET
 program that references the z3l.FastHtmlParser package; it is shared with the other ports (see
@@ -210,6 +259,7 @@ Releases: push a tag `v<version>`; Packagist reads the version from the tag.
   into parallel arrays of the document
 - `src/Attrs.php`, `src/Decode.php`, `src/Text.php`, `src/TextLines.php`: attributes, character references, visible
   text, text with line breaks
+- `src/Markdown.php`: HTML → Markdown in one pass over the tag list (port of `Core/Markdown/MarkdownConverter*.cs`)
 - `src/HtmlDocument.php`, `src/HtmlNode.php`, `src/Query.php`: search, navigation and the generated shortcuts;
   `src/Links.php`: href / src; `src/TagAttribute.php`: what `attributes()` returns
 - `src/HtmlForm.php`: forms and the fields they submit (port of `HtmlForm.cs`)
