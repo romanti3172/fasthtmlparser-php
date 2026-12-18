@@ -45,6 +45,17 @@ final class Html
         return $html === '' ? '' : HtmlDocument::parse($html)->sanitize($options);
     }
 
+    /**
+     * The JSON-LD of a page (schema.org structured data): HtmlDocument::parse($html, $url)->jsonLd(), and
+     * StructuredData::empty() for "".
+     *
+     *     $price = Html::jsonLd($html, $url)->find('Offer')?->getDecimal('price');
+     */
+    public static function jsonLd(string $html, string $url = ''): StructuredData
+    {
+        return $html === '' ? StructuredData::empty() : HtmlDocument::parse($html, $url)->jsonLd();
+    }
+
     /** Decodes the HTML character references in text (&amp;amp;, &amp;#169;, ...); CR LF and a lone CR become LF. */
     public static function decode(string $text): string
     {

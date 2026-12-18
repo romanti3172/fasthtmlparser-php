@@ -12,8 +12,9 @@ ask for them, and the values are substrings of the page.
 
 Ported so far: the parser, attributes (`attributes()` too), HTML5 entities, visible text and text with line breaks,
 `find` / `findAll`, navigation, links, XPath 1.0, CSS selectors, the one-call shortcuts, **forms** (`form()`,
-`forms()`, the fields a browser submits), **HTML to Markdown** (`markdown()`) and the **HTML sanitizer**
-(`sanitize()`). JSON-LD and `Article()` of the .NET version are not ported yet. There are also ports for
+`forms()`, the fields a browser submits), **HTML to Markdown** (`markdown()`), the **HTML sanitizer** (`sanitize()`)
+and **JSON-LD** (`jsonLd()`, schema.org structured data). `Article()` of the .NET version is not ported yet. There are
+also ports for
 [Go](https://github.com/romanti3172/fasthtmlparser), [JavaScript](https://github.com/romanti3172/fasthtmlparser-js),
 [Rust](https://github.com/romanti3172/fasthtmlparser-rs), [Python](https://github.com/romanti3172/fasthtmlparser-py)
 and [Java](https://github.com/romanti3172/fasthtmlparser-java).
@@ -219,6 +220,61 @@ The output is byte for byte the output of the .NET version (see below).
 PHP 8.4 with the JIT, Ryzen 7 3800X; time per call and the peak of PHP memory in a call; `php bench.php 2 sanitize`
 (see Benchmarks).
 
+## Structured data (JSON-LD)
+
+`jsonLd()` reads the `<script type="application/ld+json">` blocks of a page: the products, offers, breadcrumbs,
+articles and organizations it describes for search engines.
+
+```php
+use Z3l\FastHtmlParser\{Html, HtmlDocument};
+
+$data = HtmlDocument::parse($html, 'https://shop.example.com/p/1')->jsonLd();
+
+if ($product = $data->find('Product')) {              // at the top, in "@graph" or inside another item
+    $offer = $product->getItem('offers');
+    echo $product->getString('name'), ': ', $offer?->getDecimal('price'), ' ', $offer?->getString('priceCurrency');
+    echo $product->getUrl('image');                    // absolute with the page URL, from a string or an ImageObject
+}
+foreach ($data->find('BreadcrumbList')?->getItems('itemListElement') ?? [] as $crumb) {
+    echo $crumb->getString('name') ?? $crumb->getItem('item')?->getString('name');
+}
+
+$price = Html::jsonLd($html, $url)->find('Offer')?->getDecimal('price');   // the same in one call
+```
+
+- `$data->items` are the items at the top of the blocks (arrays and `"@graph"` opened, a block of `"@context"` only
+  gives none); `find()` / `findAll()` find a type at any depth, compared without the schema.org prefix and the case;
+  `findById()` and `getItems()` follow `{"@id"}` references. `$data->errors` names the blocks that could not be read
+  (`StructuredDataError`: `position` of the `<script` in bytes, `message`); nothing is thrown.
+- A `StructuredItem` has `types` (without `https://schema.org/`), `id`, `position`, `source`
+  (`StructuredDataSource::JsonLd`) and `value`, and the getters `is()`, `has()`, `getString()`, `getStrings()`,
+  `getDecimal()`, `getUrl()`, `getUrls()`, `getItem()`, `getItems()`. They take the different ways sites write one
+  thing: `1990` and `"1990"` (and `"1 990,50"`, `"1,990.50"`) give the same `getDecimal()`, a value or an array of
+  them, `{"@value": ...}`, `&amp;` and `&nbsp;` in strings decoded.
+- `getDecimal()` gives the number as text, as .NET writes a `decimal` (`"1990.50"`, `"86.99"`, 28 places at most):
+  no digit is lost to a float; cast it or give it to bcmath as you need.
+- `value` is the item as the page wrote it, a `JsonObject`: the properties in their order, a property written twice
+  kept twice (`get()` gives the last one, as JSON readers do), numbers as `JsonNumber` with their text. `toArray()`
+  gives it in the form of `json_decode($json, true)`, `json()` writes it as JSON again. `json_decode` cannot be used
+  for this: it turns numbers into floats and keeps only the last of a repeated property.
+- A block that is not JSON is read again with the usual mistakes put right: raw line breaks and bad escapes (`\'`)
+  in strings, trailing commas and semicolons, comments, `<!-- -->` and CDATA around the JSON, several objects in one
+  block, a block escaped as HTML (`{&quot;@type&quot;...`). The JSON reader is the port's own and accepts exactly what
+  System.Text.Json accepts with the options of the .NET version (64 levels at most); hostile blocks (100,000 `[`, a
+  string of a megabyte) take linear time.
+- The items have the form of JSON-LD whatever the source: microdata and Open Graph will come as calls of their own.
+
+The result is that of the .NET version: the same items, values, getters, errors and `find` results on every
+conformance page (see below), and on random pages and nine saved product and news pages checked against .NET itself.
+
+| JSON-LD of a page: HTML → the values of its blocks | fasthtmlparser | Dom\HTMLDocument + json_decode | DOMDocument + json_decode | regex + json_decode |
+|---|---:|---:|---:|---:|
+JSONLD_TABLE
+
+PHP 8.4 with the JIT, Ryzen 7 3800X; time per call and the peak of PHP memory in a call; `php bench.php 2 jsonld`
+with the saved pages in `bench/local` (see Benchmarks). The others only find the blocks and `json_decode` them (no
+repairs, no items out of `"@graph"`, numbers as floats); the memory of libxml (`DOMDocument`) is not counted by PHP.
+
 ## Same results as the .NET version
 
 The conformance tests compare the port with z3l.FastHtmlParser 1.4.1 (.NET) on 121 pages: the test fixtures, the
@@ -248,6 +304,10 @@ page cut off, and copies saved with CR LF and with a lone CR.
   two option sets of `Features.cs` (every switch of `SanitizeOptions` used), `Html::sanitize()` of the source, and
   `sanitize()` of the same blocks: 3,099 strings, all identical. `SanitizeTest` has the XSS cases of the .NET unit
   tests and the random-markup check, `SanitizeHardeningTest` the hostile markup.
+- `FeatureConformanceTest::testJsonLd`: `jsonLd()` of each of the 613 pages: every item with its types, id, position
+  and value (compared as JSON with the numbers as written), what each getter gives for each of its properties, the
+  positions of the blocks that could not be read, `findAll()` of every type and `findById()` of every id on the page:
+  all identical. `JsonLdTest` has the cases of the .NET unit tests, the hostile blocks and the limits of `decimal`.
 
 All pass, with one documented exception: on the page nested 600 levels deep, where the .NET result depends on the
 order of an unstable sort.
@@ -256,8 +316,9 @@ PHP strings are UTF-8 bytes, so positions (`start()`, `end()`) are **byte offset
 and Python ports: `substr($doc->source(), $tag->start(), ...)` works with them. (.NET, Java and JavaScript count UTF-16
 units; the conformance data holds byte offsets, so every port is checked against the same numbers.) XPath counts as
 .NET does: `string-length()` gives UTF-16 units (an emoji is 2), `substring()` and `translate()` work on characters.
-Intended differences: `textLineBreaks()` joins lines with `"\n"` on every OS (.NET uses `Environment.NewLine`), and a
-missing value is `""` where .NET returns null (`Html::toMarkdown('')` too). Links resolved against the page are written
+Intended differences: `textLineBreaks()` joins lines with `"\n"` on every OS (.NET uses `Environment.NewLine`), a
+missing value is `""` where .NET returns null (`Html::toMarkdown('')` too), `getDecimal()` gives the text of the
+.NET decimal, and a JSON string with an escaped half of a surrogate pair (`"\ud800"`) gives U+FFFD where .NET throws. Links resolved against the page are written
 as .NET's `System.Uri` writes them (host in lower case, no default port, readable escapes, the chars of the link kept
 as written, a control char or a `:` in the first segment of a relative link too); absolute links are returned as
 written.
@@ -325,6 +386,9 @@ Releases: push a tag `v<version>`; Packagist reads the version from the tag.
 - `src/HtmlDocument.php`, `src/HtmlNode.php`, `src/Query.php`: search, navigation and the generated shortcuts;
   `src/Links.php`: href / src; `src/TagAttribute.php`: what `attributes()` returns
 - `src/HtmlForm.php`: forms and the fields they submit (port of `HtmlForm.cs`)
+- `src/JsonLdReader.php`, `src/StructuredData.php`, `src/StructuredItem.php`: JSON-LD (port of `Core/JsonLd`,
+  `StructuredData.cs`, `StructuredItem.cs`); `src/Json.php`, `src/JsonObject.php`, `src/JsonNumber.php`: the JSON
+  reader and its values; `src/DotNetDecimal.php`: numbers parsed and written as .NET's `decimal`
 - `src/CssQuery.php`, `src/CssCompiler.php`: CSS selectors; `src/XPathQuery.php`, `src/XPathCompiler.php`: XPath 1.0
 - `src/Tag.php`, `src/TagNames.php`, `src/Attr.php`, `src/Entities.php`: generated by `tools/gen.php` from the C#
   sources

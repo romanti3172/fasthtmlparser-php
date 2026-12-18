@@ -1,11 +1,15 @@
 <?php
 
 // Benchmarks of fasthtmlparser against other PHP HTML parsers: parsing pages, scraping records (parse + extract),
-// HTML → Markdown against league/html-to-markdown, and sanitizing untrusted HTML against HTML Purifier and
-// symfony/html-sanitizer. Every scraper is first checked to return exactly the same records.
+// HTML → Markdown against league/html-to-markdown, sanitizing untrusted HTML against HTML Purifier and
+// symfony/html-sanitizer, and the JSON-LD of a page against Dom\HTMLDocument, DOMDocument and a regular expression
+// with json_decode. Every scraper is first checked to return exactly the same records.
 //
 //   composer install        (in this folder)
-//   php bench.php [seconds per measurement, default 2] [only: parse, scrape, markdown or sanitize]
+//   php bench.php [seconds per measurement, default 2] [only: parse, scrape, markdown, sanitize or jsonld]
+//
+// JSON-LD is measured on the pages bench/local/jsonld-*.html when there are any (saved product and news pages:
+// third-party content, not in the repository); without them on the books page with a product block.
 //
 // The library itself is loaded from ../src, so the benchmark always runs the working copy.
 
@@ -324,6 +328,107 @@ function sanitizePages(array $pages, float $seconds): void
     echo "\n";
 }
 
+// ----- JSON-LD -----
+
+const JSONLD_URL = 'https://example.com/p/1';
+
+/** @return list<array{string, string}> the saved pages with JSON-LD, or the books page with a product block */
+function jsonLdPages(string $books): array
+{
+    $pages = [];
+    foreach (glob(__DIR__ . '/local/jsonld-*.html') ?: [] as $file) {
+        $html = file_get_contents($file);
+        $pages[] = [sprintf('%s, %s', basename($file, '.html'), fmtBytes(strlen($html))), $html];
+    }
+    return $pages !== [] ? $pages : [['books + JSON-LD, 51 KB', str_replace('</head>', '<script type="application/ld+json">{"@context":"https://schema.org",'
+        . '"@type":"Product","name":"A Light in the Attic","offers":{"@type":"Offer","price":"51.77","priceCurrency":"GBP"}}</script></head>', $books)]];
+}
+
+/**
+ * The block as the others read it: trimmed and without CDATA, then json_decode; no other repairs and no items out of
+ * "@graph", so they do less than jsonLd().
+ */
+function decodeBlock(string $text): mixed
+{
+    $text = trim($text);
+    if (str_starts_with($text, '<![CDATA[')) {
+        $text = substr($text, 9);
+    }
+    if (str_ends_with($text, ']]>')) {
+        $text = substr($text, 0, -3);
+    }
+    return json_decode($text, true, 512, JSON_THROW_ON_ERROR);
+}
+
+/** @return array<string, callable(string): int> each gives the number of blocks it read (fasthtmlparser: of items) */
+function jsonLdReaders(): array
+{
+    return [
+        'fasthtmlparser' => static fn (string $page): int => count(HtmlDocument::parse($page, JSONLD_URL)->jsonLd()->items),
+        'Dom\HTMLDocument + json_decode' => static function (string $page): int {
+            $doc = Dom\HTMLDocument::createFromString($page, LIBXML_NOERROR);
+            $values = [];
+            foreach ($doc->querySelectorAll('script[type="application/ld+json"]') as $script) {
+                $values[] = decodeBlock($script->textContent);
+            }
+            return count($values);
+        },
+        'DOMDocument + json_decode' => static function (string $page): int {
+            $doc = new DOMDocument();
+            @$doc->loadHTML($page, LIBXML_NOERROR | LIBXML_COMPACT);
+            $values = [];
+            foreach ((new DOMXPath($doc))->query('//script[@type="application/ld+json"]') as $script) {
+                $values[] = decodeBlock($script->textContent);
+            }
+            return count($values);
+        },
+        'regex + json_decode' => static function (string $page): int {
+            preg_match_all('~<script[^>]*\btype=["\']application/ld\+json["\'][^>]*>(.*?)</script>~is', $page, $m);
+            $values = [];
+            foreach ($m[1] as $text) {
+                $values[] = decodeBlock($text);
+            }
+            return count($values);
+        },
+    ];
+}
+
+/** Every reader reads the same blocks (an error is not a faster result). */
+function checkJsonLd(array $pages): void
+{
+    foreach ($pages as [$label, $page]) {
+        $data = HtmlDocument::parse($page, JSONLD_URL)->jsonLd();
+        $blocks = count(array_unique(array_map(static fn ($i): int => $i->position, $data->items)));
+        if ($data->errors !== [] || $blocks === 0) {
+            throw new RuntimeException("$label: $blocks blocks, " . count($data->errors) . ' errors');
+        }
+        foreach (jsonLdReaders() as $name => $read) {
+            if ($name !== 'fasthtmlparser' && ($n = $read($page)) !== $blocks) {
+                throw new RuntimeException("$label: $name reads $n blocks, fasthtmlparser $blocks");
+            }
+        }
+    }
+}
+
+/** @param list<array{string, string}> $pages */
+function jsonLdPagesBench(array $pages, float $seconds): void
+{
+    echo "JSON-LD of a page: HTML → the values of its blocks (fasthtmlparser: parse + jsonLd(); time, and the memory at the peak of a call):\n\n";
+    $readers = jsonLdReaders();
+    echo '| Page | ' . implode(' | ', array_keys($readers)) . ' | ' . implode(' | ', array_map(static fn (string $n): string => "$n memory", array_keys($readers))) . " |\n";
+    echo '|---|' . implode('|', array_fill(0, 2 * count($readers), '---:')) . "|\n";
+    foreach ($pages as [$label, $page]) {
+        $times = [];
+        $memory = [];
+        foreach ($readers as $read) {
+            $times[] = fmt(measure(static fn () => $read($page), $seconds));
+            $memory[] = fmtBytes(peakMemory(static fn () => $read($page)));
+        }
+        echo "| $label | " . implode(' | ', $times) . ' | ' . implode(' | ', $memory) . " |\n";
+    }
+    echo "\n";
+}
+
 function main(array $argv): void
 {
     $books = read('books/index.html');
@@ -378,7 +483,11 @@ function main(array $argv): void
             }
         }
     }
-    echo "every sanitizer keeps the text and drops the scripts\n\n";
+    echo "every sanitizer keeps the text and drops the scripts\n";
+
+    $jsonLdPages = jsonLdPages($books);
+    checkJsonLd($jsonLdPages);
+    echo "every JSON-LD reader reads the same blocks\n\n";
 
     $jit = function_exists('opcache_get_status') ? (opcache_get_status(false)['jit']['on'] ?? false) : false;
     printf("PHP %s (%s, JIT %s); median time per call\n\n", PHP_VERSION, PHP_OS_FAMILY, $jit ? 'on' : 'off');
@@ -393,6 +502,9 @@ function main(array $argv): void
     }
     if ($only === null || $only === 'sanitize') {
         sanitizePages($pages, $seconds);
+    }
+    if ($only === null || $only === 'jsonld') {
+        jsonLdPagesBench($jsonLdPages, $seconds);
     }
 }
 
