@@ -138,7 +138,12 @@ final class Parser
         if ($key < 0) {
             return [null, null];
         }
-        return [(self::$flags[$key] & self::F_CLOSES_P) !== 0 ? self::$pRule : null, self::$rules[$key] ?? null];
+        // not "cond ? self::$pRule : null" in the array: PHP 8.1 puts self::$flags there instead
+        $pRule = null;
+        if ((self::$flags[$key] & self::F_CLOSES_P) !== 0) {
+            $pRule = self::$pRule;
+        }
+        return [$pRule, self::$rules[$key] ?? null];
     }
 
     /** Finds the tag name $s[$from, $to) case-insensitively (ASCII); -1 for a name that is not a known tag. */

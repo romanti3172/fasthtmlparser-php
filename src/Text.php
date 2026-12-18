@@ -161,7 +161,8 @@ final class Text
         foreach ($pieces as [$text, $keep]) {
             if (!$keep) {
                 $text = preg_replace(self::SPACE_RUNS, ' ', $text);
-                if (str_starts_with($text, ' ') && ($out === '' || preg_match('/' . Chars::UNICODE_SPACE . '$/', $out) === 1)) {
+                // (the end of $out looked at directly: a pattern with '$' would read all of it for each piece)
+                if (str_starts_with($text, ' ') && ($out === '' || Chars::spaceBefore($out, strlen($out), 0) > 0)) {
                     $text = substr($text, 1);
                 }
             } elseif ($out === '') {
