@@ -7,3 +7,5 @@ bench/composer.lock
 tools/conformance/bin/
 tools/conformance/obj/
 bench/local/
+bench/andreskrey/vendor/
+bench/andreskrey/composer.lock

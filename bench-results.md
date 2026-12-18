@@ -65,3 +65,25 @@ JSON-LD of a page: HTML → the values of its blocks (fasthtmlparser: parse + js
 | jsonld-theverge, 207 KB | 887 μs | 2.05 ms | 4.63 ms | 153 μs | 210 KB | 1.9 MB | 23 KB | 39 KB |
 | jsonld-wikipedia-2, 1016 KB | 13.37 ms | 27.06 ms | 47.66 ms | 426 μs | 2.5 MB | 10.2 MB | 4 KB | 6 KB |
 | jsonld-wikipedia-jsonld, 172 KB | 2.86 ms | 4.58 ms | 8.25 ms | 83 μs | 370 KB | 2.6 MB | 4 KB | 5 KB |
+
+The article of a page (Readability) on the 130 test pages of Mozilla Readability:
+
+| | fasthtmlparser | fivefilters/readability.php | andreskrey/readability.php |
+|---|---:|---:|---:|
+| articles found | 130 | 130 | 129 |
+| text like Readability.js (mean F1 of words) | 0.990 | 0.985 | 0.936 |
+| all 130 pages, time | 1541.78 ms | 4674.19 ms | 4717.94 ms |
+
+Time and the memory at the peak of a call (fasthtmlparser: parse + article(); the memory of the libxml / lexbor DOM
+the others build is not counted by PHP):
+
+| Page | fasthtmlparser | fivefilters/readability.php | andreskrey/readability.php | fasthtmlparser memory | fivefilters/readability.php memory | andreskrey/readability.php memory |
+|---|---:|---:|---:|---:|---:|---:|
+| hukumusume, 24 KB | 11.03 ms | 49.23 ms | 30.86 ms | 539 KB | 1.3 MB | 48 KB |
+| ietf-1, 63 KB | 14.36 ms | 31.00 ms | 16.93 ms | 893 KB | 1.4 MB | 143 KB |
+| medicalnewstoday, 147 KB | 9.25 ms | 43.67 ms | 8.67 ms | 900 KB | 1.8 MB | 151 KB |
+| telegraph, 206 KB | 11.50 ms | 30.73 ms | 22.25 ms | 1.5 MB | 2.3 MB | 220 KB |
+| wikipedia-4, 286 KB | 44.99 ms | 194.86 ms | 69.61 ms | 3.1 MB | 2.8 MB | 291 KB |
+| yahoo-2, 1.6 MB | 22.19 ms | 73.42 ms | 107.11 ms | 2.9 MB | 5.9 MB | 1.6 MB |
+
+isProbablyReadable (parse included), all 130 pages: fasthtmlparser 268.81 ms (121 readable), fivefilters/readability.php 442.59 ms (122 readable)

@@ -42,11 +42,26 @@ Bringing the port up to z3l.FastHtmlParser 1.9 (to be released as 1.10.0 with th
   as written (`JsonObject`: property order and repeated properties; `JsonNumber`: the text of a number), read by the
   port's own JSON reader, which accepts exactly what System.Text.Json accepts with the options of the .NET version;
   `getDecimal()` gives the text of the .NET `decimal`. Identical to the .NET version on all 613 conformance pages.
+- Article extraction: `HtmlDocument::article()` and `Html::article($html, $url)` give the main content of a page by
+  the method of Mozilla's Readability as a `ReadableArticle`: `title`, `byline`, `excerpt`, `siteName`,
+  `publishedTime`, `image` (from JSON-LD, Open Graph, Twitter and Dublin Core metadata, or from the page), `language`,
+  `content` (clean HTML written by the sanitizer, links and lazy images absolute), `textContent()`, `markdown()` and
+  `length()` (UTF-16 code units). `HtmlDocument::isProbablyReadable()` / `Html::isProbablyReadable()` is the quick
+  test of Readability's `isProbablyReaderable`. The page is not changed (the parts left out are marked in the tag
+  list, the text is counted in one pass), linear time on hostile markup. Identical to the .NET version on all 613
+  conformance pages and on the 130 test pages of Mozilla Readability (every field of the article); 2.5 to 3 times
+  faster than fivefilters/readability.php over those pages.
 - Conformance with the .NET version for these features (`FeatureConformanceTest`) on 613 pages. `tools/conformance`
   is the canonical copy of the tool from z3l.FastHtmlParser, and `testdata/features` holds the .NET data of all
   features (Markdown, Sanitize, JSON-LD and Article too, for the next stages).
 
 ### Fixed
+
+- `sanitize()` of a page with `<tr>`, `<li>`, `<td>` or the like threw a `TypeError` on PHP 8.1: the rule of the end
+  tags a browser implies came out as another array there (an engine quirk with a `?:` inside an array literal).
+- The visible text (`text()`, `Html::toText()`) with a run of 100,000 spaces and more threw a `TypeError`: PCRE ran
+  out of JIT stack. Whitespace runs are matched possessively and trimmed at the end with a
+  loop; text with `<pre>` no longer takes quadratic time in the number of tags.
 
 - Links made absolute against the page are written as System.Uri writes them in more cases (`sanitize()` and
   JSON-LD addresses; `href()` and `markdown()` where the display string is concerned): a `%` that starts no escape

@@ -1,0 +1,9 @@
+{
+    "name": "z3l/fasthtmlparser-bench-andreskrey",
+    "description": "andreskrey/readability.php for bench.php: it needs psr/log 1, which cannot be installed with fivefilters/readability.php",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "andreskrey/readability.php": "^2.1"
+    }
+}
