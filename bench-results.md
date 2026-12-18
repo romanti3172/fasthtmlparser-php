@@ -40,3 +40,12 @@ HTML → Markdown (fasthtmlparser: parse + markdown(); time, and the memory at t
 | books, 51 KB | 1.54 ms | 15.57 ms | 209 KB | 58 KB |
 | books x10, 510 KB | 15.92 ms | 39.78 ms | 1.3 MB | 1.4 MB |
 | books without `</li>` `</p>` | 1.77 ms | 15.98 ms | 209 KB | 54 KB |
+| Page | fasthtmlparser | HTML Purifier | symfony/html-sanitizer | fasthtmlparser memory | HTML Purifier memory | symfony/html-sanitizer memory |
+|---|---:|---:|---:|---:|---:|---:|
+| comment, 1 KB | 234 μs | 792 μs | 317 μs | 72 KB | 56 KB | 1.1 MB |
+| quotes, 11 KB | 1.41 ms | 5.18 ms | 2.49 ms | 131 KB | 251 KB | 1.3 MB |
+| laptops, 38 KB | 3.14 ms | 12.54 ms | 5.74 ms | 165 KB | 652 KB | 1.6 MB |
+| books, 51 KB | 4.44 ms | 15.75 ms | 7.50 ms | 257 KB | 775 KB | 1.6 MB |
+| books x10, 510 KB | 42.61 ms | 39.86 ms | 73.69 ms | 1.5 MB | 2.4 MB | 7.1 MB |
+| books without `</li>` `</p>` | 4.29 ms | 14.58 ms | 6.64 ms | 257 KB | 743 KB | 1.6 MB |
+

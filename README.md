@@ -211,7 +211,10 @@ The output is byte for byte the output of the .NET version (see below).
 
 | Sanitize with the default policy | fasthtmlparser | HTML Purifier | symfony/html-sanitizer |
 |---|---:|---:|---:|
-BENCH_TABLE
+| A comment, 1 KB | **234 μs**, 72 KB | 792 μs, 56 KB | 317 μs, 1.1 MB |
+| quotes, 11 KB | **1.41 ms**, 131 KB | 5.18 ms, 251 KB | 2.49 ms, 1.3 MB |
+| laptops, 38 KB | **3.14 ms**, 165 KB | 12.54 ms, 652 KB | 5.74 ms, 1.6 MB |
+| books, 51 KB | **4.44 ms**, 257 KB | 15.75 ms, 775 KB | 7.50 ms, 1.6 MB |
 
 PHP 8.4 with the JIT, Ryzen 7 3800X; time per call and the peak of PHP memory in a call; `php bench.php 2 sanitize`
 (see Benchmarks).

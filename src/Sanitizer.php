@@ -118,43 +118,34 @@ final class Sanitizer
     /** @var array<int, int> per tag key, the written elements that are open and not ended early */
     private array $openByKey = [];
 
-    /** @var array<string, array{0: bool, 1: array<int, true>}> per lower-case custom name: kept, removed with content */
-    private array $customCache = [];
+    /** @var array<string, mixed>|null the policy of the default options, made once */
+    private static ?array $defaultPolicy = null;
+    /** @var list<bool> per tag key: void */
+    private static array $void = [];
+    /** @var array<int, array{?array{t: array<int, true>, s: array<int, true>, k: list<int>}, ?array{t: array<int, true>, s: array<int, true>, k: list<int>}}> */
+    private static array $implied = [];
+    /** @var list<int> per tag key: 0 */
+    private static array $zeros = [];
 
-    public function __construct(private readonly HtmlDocument $doc, SanitizeOptions $options)
+    public function __construct(private readonly HtmlDocument $doc, ?SanitizeOptions $options)
     {
-        $this->allowedTags = self::lowerSet($options->allowedTags);
-        $this->removedTags = self::lowerSet($options->removedWithContent);
-        $this->attributes = self::lowerSet($options->allowedAttributes);
-        $this->urlAttributes = self::lowerSet($options->urlAttributes);
-        $this->schemes = self::lowerSet($options->allowedSchemes);
-        $this->cssProperties = self::lowerSet($options->allowedCssProperties);
-        $this->dataAttributes = $options->allowDataAttributes;
-        $this->dataImages = $options->allowDataImages;
-        $this->absoluteUrls = $options->absoluteUrls;
-        $rel = $options->linkRel === null ? '' : Chars::trimUnicode($options->linkRel);
-        $this->linkRel = $rel === '' ? null : $rel;
-
-        $allowed = array_fill(0, count(TagNames::NAMES), false);
-        $removed = $allowed;
-        foreach ($this->allowedTags as $name => $_) {
-            $key = Parser::lookupTag((string) $name);
-            if ($key >= 0) {
-                $allowed[$key] = true;
-            }
+        if (self::$zeros === []) {
+            self::init();
         }
-        foreach ($this->removedTags as $name => $_) {
-            $key = Parser::lookupTag((string) $name);
-            if ($key >= 0) {
-                $removed[$key] = true;
-            }
-        }
-        foreach (self::FORBIDDEN as $name) {
-            $allowed[TagNames::KEYS[$name]] = false;
-        }
-        $this->allowed = $allowed;
-        $this->removed = $removed;
-        $this->openByKey = array_fill(0, count(TagNames::NAMES), 0);
+        $p = $options === null ? (self::$defaultPolicy ??= self::policy(new SanitizeOptions())) : self::policy($options);
+        $this->allowed = $p['allowed'];
+        $this->removed = $p['removed'];
+        $this->allowedTags = $p['allowedTags'];
+        $this->removedTags = $p['removedTags'];
+        $this->attributes = $p['attributes'];
+        $this->urlAttributes = $p['urlAttributes'];
+        $this->schemes = $p['schemes'];
+        $this->cssProperties = $p['cssProperties'];
+        $this->dataAttributes = $p['dataAttributes'];
+        $this->dataImages = $p['dataImages'];
+        $this->absoluteUrls = $p['absoluteUrls'];
+        $this->linkRel = $p['linkRel'];
+        $this->openByKey = self::$zeros;
 
         $this->src = $doc->source;
         $this->srcLength = strlen($doc->source);
@@ -167,17 +158,55 @@ final class Sanitizer
         $this->count = $doc->size;
     }
 
-    /**
-     * @param array<array-key, mixed> $set
-     * @return array<string, true>
-     */
-    private static function lowerSet(array $set): array
+    private static function init(): void
     {
-        $out = [];
-        foreach ($set as $name => $_) {
-            $out[Chars::asciiLower((string) $name)] = true;
+        $n = count(TagNames::NAMES);
+        for ($key = 0; $key < $n; $key++) {
+            self::$void[$key] = Parser::isVoid($key);
+            [$pRule, $rule] = Parser::impliedEnds($key);
+            if ($pRule !== null || $rule !== null) {
+                self::$implied[$key] = [$pRule, $rule];
+            }
         }
-        return $out;
+        self::$zeros = array_fill(0, $n, 0);
+    }
+
+    /**
+     * The options read once per call (the sets ignore case), so a change of the options is seen by the next call.
+     *
+     * @return array<string, mixed>
+     */
+    private static function policy(SanitizeOptions $options): array
+    {
+        $allowedTags = array_change_key_case($options->allowedTags, CASE_LOWER);
+        $removedTags = array_change_key_case($options->removedWithContent, CASE_LOWER);
+        $none = array_fill(0, count(TagNames::NAMES), false);
+        $allowed = $none;
+        foreach (array_intersect_key(TagNames::KEYS, $allowedTags) as $key) {
+            $allowed[$key] = true;
+        }
+        foreach (self::FORBIDDEN as $name) {
+            $allowed[TagNames::KEYS[$name]] = false;
+        }
+        $removed = $none;
+        foreach (array_intersect_key(TagNames::KEYS, $removedTags) as $key) {
+            $removed[$key] = true;
+        }
+        $rel = $options->linkRel === null ? '' : Chars::trimUnicode($options->linkRel);
+        return [
+            'allowed' => $allowed,
+            'removed' => $removed,
+            'allowedTags' => $allowedTags,
+            'removedTags' => $removedTags,
+            'attributes' => array_change_key_case($options->allowedAttributes, CASE_LOWER),
+            'urlAttributes' => array_change_key_case($options->urlAttributes, CASE_LOWER),
+            'schemes' => array_change_key_case($options->allowedSchemes, CASE_LOWER),
+            'cssProperties' => array_change_key_case($options->allowedCssProperties, CASE_LOWER),
+            'dataAttributes' => $options->allowDataAttributes,
+            'dataImages' => $options->allowDataImages,
+            'absoluteUrls' => $options->absoluteUrls,
+            'linkRel' => $rel === '' ? null : $rel,
+        ];
     }
 
     // ----- the entry points -----
@@ -205,7 +234,7 @@ final class Sanitizer
             return self::document(HtmlDocument::parse($html, $doc->url), $options);
         }
 
-        $writer = new self($doc, $options ?? new SanitizeOptions());
+        $writer = new self($doc, $options);
         $writer->write(0, 0, PHP_INT_MAX, null, null);
         return $writer->out;
     }
@@ -214,7 +243,7 @@ final class Sanitizer
     {
         $doc = $n->document();
         $i = $n->index();
-        $writer = new self($doc, $options ?? new SanitizeOptions());
+        $writer = new self($doc, $options);
         $writer->write($i, $doc->starts[$i], $doc->ends[$i], null, null);
         return $writer->out;
     }
@@ -291,7 +320,7 @@ final class Sanitizer
                 $this->endImplied($nameKey, $baseFrames);
                 $this->openTag($name, $key, $i, $container);
 
-                if (Parser::isVoid($key)) {
+                if ($key >= 0 && self::$void[$key]) {
                     $skip = true; // nothing is written inside a void element
                 } elseif ($container) {
                     $this->push($ends[$i], $innerEnds[$i], $name, $nameKey);
@@ -354,7 +383,10 @@ final class Sanitizer
         if ($key < 0) {
             return;
         }
-        [$pRule, $rule] = Parser::impliedEnds($key);
+        if (!isset(self::$implied[$key])) {
+            return;
+        }
+        [$pRule, $rule] = self::$implied[$key];
         if ($pRule !== null && $this->anyOpen($pRule['k'])) {
             $this->endImpliedBy($pRule['t'], $pRule['s'], $baseFrames);
         }
