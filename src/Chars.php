@@ -136,6 +136,61 @@ final class Chars
         return strtr($s, 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
     }
 
+    /** Trims whitespace as .NET string.Trim() does (char.IsWhiteSpace: ASCII and Unicode spaces). */
+    public static function trimUnicode(string $s): string
+    {
+        if ($s === '' || (strspn($s, self::SPACE, 0, 1) === 0 && strspn($s, self::SPACE, -1) === 0 && self::isAscii($s))) {
+            return $s;
+        }
+        $sp = self::UNICODE_SPACE;
+        return preg_replace("/^$sp+|$sp+\$/", '', $s) ?? trim($s, self::SPACE);
+    }
+
+    /**
+     * Lower case as .NET ToLowerInvariant(): each char by its simple mapping (a char whose lower case is longer stays),
+     * U+0130 kept. Non-ASCII needs mbstring; without it only ASCII is lowered.
+     */
+    public static function lowerInvariant(string $s): string
+    {
+        if (self::isAscii($s) || !self::hasMultibyteSupport() || !mb_check_encoding($s, 'UTF-8')) {
+            return self::asciiLower($s);
+        }
+        return implode("\u{130}", array_map(
+            static fn (string $part): string => mb_convert_case($part, MB_CASE_LOWER_SIMPLE, 'UTF-8'),
+            explode("\u{130}", $s),
+        ));
+    }
+
+    /**
+     * Upper case as .NET OrdinalIgnoreCase compares: each char by its simple mapping, except U+0131 and U+017F, which
+     * it does not fold to ASCII I and S.
+     */
+    public static function upperInvariant(string $s): string
+    {
+        if (self::isAscii($s) || !self::hasMultibyteSupport() || !mb_check_encoding($s, 'UTF-8')) {
+            return strtr($s, 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+        }
+        $parts = preg_split("/(\u{131}|\u{17F})/u", $s, -1, PREG_SPLIT_DELIM_CAPTURE);
+        foreach ($parts as $i => $part) {
+            if ($i % 2 === 0) {
+                $parts[$i] = mb_convert_case($part, MB_CASE_UPPER_SIMPLE, 'UTF-8');
+            }
+        }
+        return implode('', $parts);
+    }
+
+    /** Whether $a and $b are equal as .NET StringComparison.OrdinalIgnoreCase compares them. */
+    public static function equalOrdinalIgnoreCase(string $a, string $b): bool
+    {
+        if ($a === $b) {
+            return true;
+        }
+        if (self::isAscii($a) && self::isAscii($b)) {
+            return strlen($a) === strlen($b) && strcasecmp($a, $b) === 0;
+        }
+        return self::utf16Length($a) === self::utf16Length($b) && self::upperInvariant($a) === self::upperInvariant($b);
+    }
+
     public static function asciiLower(string $s): string
     {
         return strtr($s, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');

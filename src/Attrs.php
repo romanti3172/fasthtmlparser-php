@@ -250,4 +250,31 @@ final class Attrs
         }
         return false;
     }
+    /**
+     * Every attribute in source order, as a browser reads them: names in lower case, values decoded, of attributes
+     * with the same name only the first one. Empty for a comment, a doctype or an XML declaration.
+     *
+     * @return list<TagAttribute>
+     */
+    public static function attributes(HtmlNode $n): array
+    {
+        $list = [];
+        if (!CssQuery::isElement($n)) {
+            return $list;
+        }
+        $doc = $n->doc;
+        $s = new AttrScanner($n);
+        while ($s->next()) {
+            $name = $s->name();
+            foreach ($list as $a) {
+                if (Chars::equalOrdinalIgnoreCase($name, $a->name)) {
+                    continue 2;
+                }
+            }
+            $raw = $s->rawValue();
+            $value = strpbrk($raw, "&\r") === false ? $raw : Decode::decode($raw, true);
+            $list[] = new TagAttribute(Chars::lowerInvariant($name), $value, $doc, $s->valueStart, $s->valueLength);
+        }
+        return $list;
+    }
 }

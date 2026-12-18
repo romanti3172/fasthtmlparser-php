@@ -10,8 +10,10 @@ scraping, with **XPath 1.0** and **CSS selectors**. It is built for extracting d
 becomes a flat list of tags that hold only positions in the source. Text, attributes and entities are read when you
 ask for them, and the values are substrings of the page.
 
-The whole API is ported: the parser, attributes, HTML5 entities, visible text and text with line breaks,
-`find` / `findAll`, navigation, links, XPath 1.0, CSS selectors and the one-call shortcuts. There are also ports for
+Ported so far: the parser, attributes (`attributes()` too), HTML5 entities, visible text and text with line breaks,
+`find` / `findAll`, navigation, links, XPath 1.0, CSS selectors, the one-call shortcuts and **forms** (`form()`,
+`forms()`, the fields a browser submits). Markdown, Sanitize, JSON-LD and `Article()` of the .NET version are not
+ported yet. There are also ports for
 [Go](https://github.com/romanti3172/fasthtmlparser), [JavaScript](https://github.com/romanti3172/fasthtmlparser-js),
 [Rust](https://github.com/romanti3172/fasthtmlparser-rs), [Python](https://github.com/romanti3172/fasthtmlparser-py)
 and [Java](https://github.com/romanti3172/fasthtmlparser-java).
@@ -65,6 +67,9 @@ $tag->attr(Attr::DATA_SRC); // decoded value; attrRaw(): as written; hasAttr(), 
 $tag->href();              // absolute URL, resolved against the page URL; src() for src
 $tag->hrefMailTo();        // the address of a mailto: link; hrefTelephone() for tel:
 $tag->source();            // the opening tag without '<' and '>'
+foreach ($tag->attributes() as $a) { // every attribute in source order, as a browser reads them
+    $a->name; $a->value;   // name in lower case, value decoded; $a->body(): as written; $a->hasValue()
+}
 $tag->name(); $tag->tag(); $tag->depth(); $tag->index(); $tag->start(); $tag->end();
 
 // navigation
@@ -101,6 +106,31 @@ Parsing follows what a browser makes of the page where it matters for scraping: 
 named entities, CR LF read as LF. XML documents (RSS, Atom, sitemaps) are parsed by XML rules. Not done: full HTML5
 tree construction (no implied `<tbody>` or `<html>`), and documents are read-only.
 
+## Forms
+
+`form()` gives the form of a tag (the `<form>` itself or the form a control belongs to), `forms()` all forms of the
+page (or inside a tag). `fields($submitter)` returns what a browser sends when the form is submitted: `[name, value]`
+pairs in document order, since a name can repeat.
+
+```php
+$form = $doc->find(Query::by(Tag::Form)->id('form1'))->form();
+
+$form->action();   // absolute URL
+$form->method();   // "get" / "post"
+$form->fields();   // [['__VIEWSTATE', '...'], ['__EVENTVALIDATION', '...'], ['txtSearch', 'phone']]
+
+// an ASP.NET postback: send the clicked button too
+$button = $doc->find(Query::by(Tag::Input)->attr('name', 'btnSearch'));
+$body = HtmlForm::encode($form->fields($button)); // urlencoded, in document order
+```
+
+As in a browser: controls without a name and disabled ones (also inside `<fieldset disabled>`) are left out, a checkbox
+or radio button is sent only when checked (with its value or `on`), a `select` sends its selected option or the first
+enabled one, an option without `value` sends its text, a `textarea` its text, line breaks are sent as CR LF, controls
+outside the form with `form="id"` belong to it, and submit buttons are sent only as the submitter (an image button
+sends `name.x=0` and `name.y=0`). File inputs are left out. `controls()` lists the controls of the form, `enctype()`
+gives the encoding. `HtmlForm::encode()` keeps the order and the repeated names, which `http_build_query()` would not.
+
 ## Same results as the .NET version
 
 The conformance tests compare the port with z3l.FastHtmlParser 1.4.1 (.NET) on 121 pages: the test fixtures, the
@@ -117,6 +147,11 @@ page cut off, and copies saved with CR LF and with a lone CR.
   and 222 CSS queries that compile are run on every page, on the document and from three tags of the page, and every
   CSS selector is also matched against every tag. Selected tags and values must be identical.
 
+- `FeatureConformanceTest`: `attributes()` of every tag, and every form (action, method, enctype, controls, the fields
+  with no submitter and with each control as the submitter) and the form of every tag, on the 121 pages above and on
+  492 pages made from the HTML of the .NET feature tests; compared with z3l.FastHtmlParser's current sources
+  (`testdata/features`, which also holds the data of the features not ported yet).
+
 All pass, with one documented exception: on the page nested 600 levels deep, where the .NET result depends on the
 order of an unstable sort.
 
@@ -128,8 +163,9 @@ Intended differences: `textLineBreaks()` joins lines with `"\n"` on every OS (.N
 missing value is `""` where .NET returns null. Links resolved against the page are written as .NET's `System.Uri`
 writes them (host in lower case, no default port, readable escapes); absolute links are returned as written.
 
-The expected output in `testdata/conformance` is produced by `tools/conformance`, a small .NET program that references
-the z3l.FastHtmlParser package; it is shared with the other ports.
+The expected output in `testdata/conformance` and `testdata/features` is produced by `tools/conformance`, a small .NET
+program that references the z3l.FastHtmlParser package; it is shared with the other ports (see
+`tools/conformance/README.md`).
 
 ## Benchmarks
 
@@ -175,7 +211,8 @@ Releases: push a tag `v<version>`; Packagist reads the version from the tag.
 - `src/Attrs.php`, `src/Decode.php`, `src/Text.php`, `src/TextLines.php`: attributes, character references, visible
   text, text with line breaks
 - `src/HtmlDocument.php`, `src/HtmlNode.php`, `src/Query.php`: search, navigation and the generated shortcuts;
-  `src/Links.php`: href / src
+  `src/Links.php`: href / src; `src/TagAttribute.php`: what `attributes()` returns
+- `src/HtmlForm.php`: forms and the fields they submit (port of `HtmlForm.cs`)
 - `src/CssQuery.php`, `src/CssCompiler.php`: CSS selectors; `src/XPathQuery.php`, `src/XPathCompiler.php`: XPath 1.0
 - `src/Tag.php`, `src/TagNames.php`, `src/Attr.php`, `src/Entities.php`: generated by `tools/gen.php` from the C#
   sources

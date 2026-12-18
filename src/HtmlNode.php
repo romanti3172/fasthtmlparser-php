@@ -242,6 +242,18 @@ final class HtmlNode implements \Stringable
         return $out;
     }
 
+    /**
+     * All attributes in source order, as a browser reads them: names in lower case, values decoded, and of
+     * attributes with the same name only the first one (<a id=1 ID=2> has one id, "1"). Empty for a comment, a
+     * doctype or an XML declaration. attrs() gives the names and values as written.
+     *
+     * @return list<TagAttribute>
+     */
+    public function attributes(): array
+    {
+        return Attrs::attributes($this);
+    }
+
     /** The link a browser follows: href decoded and made absolute against the page URL; an empty or missing href gives the page URL. */
     public function href(): string
     {
@@ -483,6 +495,27 @@ final class HtmlNode implements \Stringable
     public function xpathValue(string $expression): string
     {
         return XPathQuery::cached($expression)->valueFrom($this) ?? '';
+    }
+
+    // ----- forms -----
+
+    /**
+     * The form of the tag: the tag itself when it is a <form>; for a control with form="id" the form with that id;
+     * otherwise the nearest enclosing <form>. Null when there is none.
+     */
+    public function form(): ?HtmlForm
+    {
+        return HtmlForm::of($this);
+    }
+
+    /**
+     * The forms inside the tag, in document order.
+     *
+     * @return list<HtmlForm>
+     */
+    public function forms(): array
+    {
+        return array_map(static fn (HtmlNode $f): HtmlForm => new HtmlForm($f), $this->findAll(Query::by(Tag::Form)));
     }
 
     // <shortcuts node>
