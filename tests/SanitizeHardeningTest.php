@@ -19,7 +19,8 @@ final class SanitizeHardeningTest extends TestCase
 {
     private const MANY = 100_000;
 
-    private static function hostile(string $name): string
+    /** @internal also used by ArticleTest */
+    public static function hostile(string $name): string
     {
         $many = self::MANY;
         $quarter = intdiv($many, 4);

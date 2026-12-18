@@ -12,6 +12,7 @@ use Z3l\FastHtmlParser\HtmlForm;
 use Z3l\FastHtmlParser\Json;
 use Z3l\FastHtmlParser\JsonObject;
 use Z3l\FastHtmlParser\MarkdownOptions;
+use Z3l\FastHtmlParser\ReadableArticle;
 use Z3l\FastHtmlParser\SanitizeOptions;
 use Z3l\FastHtmlParser\StructuredData;
 use Z3l\FastHtmlParser\StructuredItem;
@@ -21,8 +22,7 @@ use Z3l\FastHtmlParser\StructuredItem;
  * (tools/conformance/Features.cs; the format is described in tools/conformance/README.md). Tags are named by their
  * index in document order. Two sets of pages: the parser's conformance pages (testdata/conformance/input, expected in
  * testdata/features/expected-conformance) and the pages made from the .NET feature tests (testdata/features/input,
- * expected in testdata/features/expected). This port has attributes(), forms, markdown(), sanitize() and jsonLd() so
- * far: the Article fields of the data are not read yet.
+ * expected in testdata/features/expected). Article() on the test pages of Mozilla Readability is in ArticleTest.
  */
 final class FeatureConformanceTest extends TestCase
 {
@@ -161,6 +161,47 @@ final class FeatureConformanceTest extends TestCase
             $item = $data->findById((string) $id);
             $this->assertSame(Json::write($found), Json::write($item === null ? null : self::short($item)), "findById $id");
         }
+    }
+
+    /**
+     * isProbablyReadable() and article(): every field of the article, byte for byte. "length" is in UTF-16 code units;
+     * the data was made on Windows, where .NET joins the lines of TextContent with CR LF (Environment.NewLine) and counts
+     * both chars, so it is compared with length() plus the number of line breaks (textContent() joins them with LF).
+     */
+    #[DataProvider('pages')]
+    public function testArticle(string $input, string $expected): void
+    {
+        $want = json_decode(file_get_contents(self::DATA . $expected), true, 512, JSON_THROW_ON_ERROR);
+        $doc = HtmlDocument::parse(file_get_contents(self::DATA . $input), self::PAGE_URL);
+
+        $this->assertSame($want['probablyReadable'], $doc->isProbablyReadable(), 'probablyReadable');
+        $this->assertSame($want['article'], self::articleFields($doc->article()), 'article');
+    }
+
+    /**
+     * The fields of Article() of Features.cs, in its order.
+     *
+     * @internal also used by ArticleTest
+     * @return array<string, mixed>|null
+     */
+    public static function articleFields(?ReadableArticle $article): ?array
+    {
+        if ($article === null) {
+            return null;
+        }
+        $text = $article->textContent();
+        return [
+            'title' => $article->title,
+            'byline' => $article->byline,
+            'excerpt' => $article->excerpt,
+            'siteName' => $article->siteName,
+            'publishedTime' => $article->publishedTime,
+            'image' => $article->image,
+            'language' => $article->language,
+            'content' => $article->content,
+            'textContent' => $text,
+            'length' => $article->length() + substr_count($text, "\n"),
+        ];
     }
 
     /** What each getter gives for each property of the item (the first time a name comes: getters read the last). */

@@ -143,7 +143,29 @@ final class Chars
             return $s;
         }
         $sp = self::UNICODE_SPACE;
-        return preg_replace("/^$sp+|$sp+\$/", '', $s) ?? trim($s, self::SPACE);
+        return self::trimEndUnicode(preg_replace("/^$sp++/", '', $s) ?? ltrim($s, self::SPACE));
+    }
+
+    /**
+     * Trims whitespace at the end as .NET string.TrimEnd() does. A loop rather than a pattern: "\s+$" tries every
+     * position of a long run of spaces inside the text (quadratic), and PCRE runs out of stack on a long run at the end.
+     */
+    public static function trimEndUnicode(string $s): string
+    {
+        $end = strlen($s);
+        while ($end > 0) {
+            $c = ord($s[$end - 1]);
+            if ($c === 32 || ($c >= 9 && $c <= 13)) {
+                $end--;
+            } elseif ($c >= 0x80 && $end >= 2 && $s[$end - 2] === "\xC2" && ($c === 0x85 || $c === 0xA0)) {
+                $end -= 2;
+            } elseif ($c >= 0x80 && $end >= 3 && self::spaceAt($s, $end - 3, $end) === 3) {
+                $end -= 3;
+            } else {
+                break;
+            }
+        }
+        return $end === strlen($s) ? $s : substr($s, 0, $end);
     }
 
     /**

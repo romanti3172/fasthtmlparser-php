@@ -318,6 +318,43 @@ final class HtmlDocument implements \IteratorAggregate, \Countable
         return JsonLdReader::read($this);
     }
 
+    // ----- Article -----
+
+    /**
+     * The main content of the page, by the method of Mozilla's Readability (the reader view of Firefox): the article
+     * without the menus, sidebars, comments, ads and footers around it, with its title, author, date, site and image.
+     * Null for a page in which no text was found.
+     *
+     * The page is not changed: the parts that are not the article are marked in the tag list, its text is counted in
+     * one pass, and the article is written as clean HTML by the sanitizer (ReadableArticle::$content), from which
+     * ReadableArticle::markdown() and ReadableArticle::textContent() are made. Parse the page with its URL to get
+     * absolute links and images.
+     *
+     *     $doc = HtmlDocument::parse($html, 'https://example.com/news/1');
+     *     if ($doc->isProbablyReadable() && ($article = $doc->article()) !== null) {
+     *         echo "{$article->title} by {$article->byline}, {$article->publishedTime}\n";
+     *         file_put_contents('article.md', $article->markdown());
+     *     }
+     */
+    public function article(): ?ReadableArticle
+    {
+        return ArticleExtractor::extract($this);
+    }
+
+    /**
+     * A quick test of whether the page has an article to take: enough paragraphs of text that are shown and are not in
+     * parts that look like sidebars or comments (Readability's isProbablyReaderable). Much faster than article(): use
+     * it to pass over lists, search results and other pages without an article.
+     *
+     * @param int $minContentLength a paragraph counts when it has at least this many chars of text
+     * @param float $minScore the page is readable when the paragraphs give more than this; each one gives the square
+     *     root of its length less $minContentLength
+     */
+    public function isProbablyReadable(int $minContentLength = 140, float $minScore = 20): bool
+    {
+        return ArticleExtractor::isProbablyReadable($this, $minContentLength, $minScore);
+    }
+
     // ----- Markdown -----
 
     /**

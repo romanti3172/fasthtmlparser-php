@@ -17,6 +17,14 @@ jobs:
         php: ['8.1', '8.2', '8.3', '8.4', '8.5']
     steps:
       - uses: actions/checkout@v4
+      # the test pages of Mozilla Readability for ArticleTest (Apache License 2.0, not copied into this repository);
+      # the commit whose 130 pages testdata/features/expected-articles was made from
+      - uses: actions/checkout@v4
+        with:
+          repository: mozilla/readability
+          ref: ab4027a8b37669745016869a37a504727992b2ba
+          path: mozilla-readability
+          sparse-checkout: test/test-pages
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -26,6 +34,8 @@ jobs:
       - run: composer validate --strict
       - run: composer install --no-interaction --no-progress
       - run: vendor/bin/phpunit
+        env:
+          FHP_READABILITY_PAGES: ${{ github.workspace }}/mozilla-readability/test/test-pages
 
   # the tables and shortcuts generated from the C# sources are up to date
   generated:

@@ -9,7 +9,8 @@ namespace Z3l\FastHtmlParser;
  */
 final class Text
 {
-    private const SPACE_RUNS = '/' . Chars::UNICODE_SPACE . '+/';
+    // possessive: PCRE runs out of stack on a long run of spaces with a plain '+'
+    private const SPACE_RUNS = '/' . Chars::UNICODE_SPACE . '++/';
     /** the first bytes of every whitespace char */
     private const SPACE_BYTES = "\t\n\x0b\x0c\r \xC2\xE1\xE2\xE3";
 
@@ -164,11 +165,11 @@ final class Text
                     $text = substr($text, 1);
                 }
             } elseif ($out === '') {
-                $text = preg_replace('/^' . Chars::UNICODE_SPACE . '+/', '', $text);
+                $text = preg_replace('/^' . Chars::UNICODE_SPACE . '++/', '', $text);
             }
             $out .= $text;
         }
-        return preg_replace('/' . Chars::UNICODE_SPACE . '+$/', '', $out);
+        return Chars::trimEndUnicode($out);
     }
 
     /**
