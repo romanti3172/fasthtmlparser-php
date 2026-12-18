@@ -235,7 +235,7 @@ final class HtmlNode implements \Stringable
         if ($this->key === Parser::COMMENT) {
             return $out;
         }
-        $s = new AttrScanner($this);
+        $s = new AttrScanner($this->doc->source, $this->start, Attrs::openTagEnd($this));
         while ($s->next()) {
             $out[] = [$s->name(), $s->rawValue()];
         }
@@ -516,6 +516,18 @@ final class HtmlNode implements \Stringable
     public function forms(): array
     {
         return array_map(static fn (HtmlNode $f): HtmlForm => new HtmlForm($f), $this->findAll(Query::by(Tag::Form)));
+    }
+
+    // ----- Markdown -----
+
+    /**
+     * The tag as Markdown: the tag itself with its content, so a heading gives "## Title", a link "[text](address)",
+     * a table a table. "" when nothing in it is shown. Links and images are absolute when the document has a page URL.
+     * See HtmlDocument::markdown().
+     */
+    public function markdown(?MarkdownOptions $options = null): string
+    {
+        return Markdown::node($this, $options);
     }
 
     // <shortcuts node>

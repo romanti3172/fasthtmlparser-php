@@ -7,6 +7,10 @@
          failOnNotice="true"
          failOnDeprecation="true"
          cacheDirectory=".phpunit.cache">
+    <php>
+        <!-- the hardening tests parse pages of a few megabytes -->
+        <ini name="memory_limit" value="1G"/>
+    </php>
     <testsuites>
         <testsuite name="all">
             <directory>tests</directory>

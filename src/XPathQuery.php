@@ -440,7 +440,7 @@ final class XPathQuery implements \Stringable
         if ($x->kind !== XNode::ELEMENT) {
             return;
         }
-        $s = new AttrScanner($x->tag);
+        $s = new AttrScanner($x->tag->doc->source, $x->tag->start, Attrs::openTagEnd($x->tag));
         while ($s->next()) {
             if (self::matchesAttribute($test, $s->name())) {
                 $out[] = new XNode(XNode::ATTRIBUTE, $x->doc, $x->tag, $s->nameStart, $s->nameLength, $s->valueStart, $s->valueLength);

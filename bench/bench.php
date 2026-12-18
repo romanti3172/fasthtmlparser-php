@@ -1,10 +1,10 @@
 <?php
 
-// Benchmarks of fasthtmlparser against other PHP HTML parsers: parsing pages, and scraping records
-// (parse + extract). Every scraper is first checked to return exactly the same records.
+// Benchmarks of fasthtmlparser against other PHP HTML parsers: parsing pages, scraping records (parse + extract),
+// and HTML → Markdown against league/html-to-markdown. Every scraper is first checked to return exactly the same records.
 //
 //   composer install        (in this folder)
-//   php bench.php [seconds per measurement, default 2]
+//   php bench.php [seconds per measurement, default 2] [only: parse, scrape or markdown]
 //
 // The library itself is loaded from ../src, so the benchmark always runs the working copy.
 
@@ -22,6 +22,7 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
+use League\HTMLToMarkdown\HtmlConverter;
 use Symfony\Component\DomCrawler\Crawler;
 use Z3l\FastHtmlParser\HtmlDocument;
 use Z3l\FastHtmlParser\HtmlNode;
@@ -63,6 +64,27 @@ function measure(callable $fn, float $seconds): float
     }
     sort($samples);
     return $samples[intdiv(count($samples), 2)];
+}
+
+/** The memory a call needs at its peak, beyond what is in use before it, in bytes (the median of a few calls). */
+function peakMemory(callable $fn): int
+{
+    $samples = [];
+    for ($i = 0; $i < 5; $i++) {
+        gc_collect_cycles();
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+        $result = $fn();
+        $samples[] = memory_get_peak_usage() - $before;
+        unset($result);
+    }
+    sort($samples);
+    return $samples[2];
+}
+
+function fmtBytes(int $bytes): string
+{
+    return $bytes >= 1048576 ? sprintf('%.1f MB', $bytes / 1048576) : sprintf('%d KB', intdiv($bytes, 1024));
 }
 
 function fmt(float $us): string
@@ -234,6 +256,20 @@ function parsers(): array
     ];
 }
 
+// ----- HTML → Markdown -----
+
+/** @return array<string, callable(string): string> */
+function markdownConverters(): array
+{
+    // league/html-to-markdown with what a page needs: tags it has no Markdown for are dropped, not kept as HTML,
+    // and the head, scripts and styles are left out (fasthtmlparser leaves out what a browser does not show)
+    $league = new HtmlConverter(['strip_tags' => true, 'remove_nodes' => 'head script style noscript template svg', 'hard_break' => true]);
+    return [
+        'fasthtmlparser' => static fn (string $page): string => HtmlDocument::parse($page, 'https://books.toscrape.com/')->markdown(),
+        'league/html-to-markdown' => static fn (string $page): string => $league->convert($page),
+    ];
+}
+
 function main(array $argv): void
 {
     $books = read('books/index.html');
@@ -247,6 +283,7 @@ function main(array $argv): void
         ['books without `</li>` `</p>`', str_replace(['</li>', '</p>'], '', $books)],
     ];
     $seconds = isset($argv[1]) ? (float) $argv[1] : 2.0;
+    $only = $argv[2] ?? null;
 
     // the same records from every scraper
     $scrapers = ['books' => bookScrapers(), 'quotes' => quoteScrapers()];
@@ -265,10 +302,33 @@ function main(array $argv): void
             }
         }
     }
-    echo "every scraper returns the same records\n\n";
+    echo "every scraper returns the same records\n";
+
+    // every converter gives the text of the page
+    foreach (markdownConverters() as $name => $convert) {
+        $markdown = $convert($books);
+        if (!str_contains($markdown, 'A Light in the ...') || !str_contains($markdown, '£51.77')) {
+            throw new RuntimeException("$name: the books are not in\n$markdown");
+        }
+    }
+    echo "every Markdown converter gives the books\n\n";
 
     $jit = function_exists('opcache_get_status') ? (opcache_get_status(false)['jit']['on'] ?? false) : false;
     printf("PHP %s (%s, JIT %s); median time per call\n\n", PHP_VERSION, PHP_OS_FAMILY, $jit ? 'on' : 'off');
+    if ($only === null || $only === 'parse') {
+        parsePages($pages, $seconds);
+    }
+    if ($only === null || $only === 'scrape') {
+        scrapePages($scrapers, $pageOf, $seconds);
+    }
+    if ($only === null || $only === 'markdown') {
+        markdownPages($pages, $seconds);
+    }
+}
+
+/** @param list<array{string, string}> $pages */
+function parsePages(array $pages, float $seconds): void
+{
     echo "Parse a page:\n\n";
     $parsers = parsers();
     echo '| Page | ' . implode(' | ', array_keys($parsers)) . " |\n";
@@ -281,13 +341,42 @@ function main(array $argv): void
         echo "| $label | " . implode(' | ', $cells) . " |\n";
     }
 
-    echo "\nScrape a page (parse + extract the records):\n\n";
+    echo "\n";
+}
+
+/**
+ * @param array<string, array<string, callable(string): list<list<string>>>> $scrapers
+ * @param array<string, string> $pageOf
+ */
+function scrapePages(array $scrapers, array $pageOf, float $seconds): void
+{
+    echo "Scrape a page (parse + extract the records):\n\n";
     echo "| Task | Time |\n|---|---:|\n";
     foreach ($scrapers as $task => $list) {
         foreach ($list as $name => $scrape) {
             echo "| $task, $name | " . fmt(measure(static fn () => $scrape($pageOf[$task]), $seconds)) . " |\n";
         }
     }
+    echo "\n";
+}
+
+/** @param list<array{string, string}> $pages */
+function markdownPages(array $pages, float $seconds): void
+{
+    echo "HTML → Markdown (fasthtmlparser: parse + markdown(); time, and the memory at the peak of a call):\n\n";
+    $converters = markdownConverters();
+    echo '| Page | ' . implode(' | ', array_keys($converters)) . ' | ' . implode(' | ', array_map(static fn (string $n): string => "$n memory", array_keys($converters))) . " |\n";
+    echo '|---|' . implode('|', array_fill(0, 2 * count($converters), '---:')) . "|\n";
+    foreach ($pages as [$label, $page]) {
+        $times = [];
+        $memory = [];
+        foreach ($converters as $convert) {
+            $times[] = fmt(measure(static fn () => $convert($page), $seconds));
+            $memory[] = fmtBytes(peakMemory(static fn () => $convert($page)));
+        }
+        echo "| $label | " . implode(' | ', $times) . ' | ' . implode(' | ', $memory) . " |\n";
+    }
+    echo "\n";
 }
 
 main($argv);

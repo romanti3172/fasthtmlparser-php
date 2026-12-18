@@ -114,7 +114,7 @@ final class Attrs
         $pos = $start + $p;
 
         // Otherwise the attributes are read one by one, up to the one that starts at that word.
-        $s = new AttrScanner($n);
+        $s = new AttrScanner($n->doc->source, $n->start, Attrs::openTagEnd($n));
         while ($s->next()) {
             // a word the scanner has passed was inside a value: the next one takes its place
             while ($pos < $s->nameStart) {
@@ -242,7 +242,7 @@ final class Attrs
         if ($n->key === Parser::COMMENT) {
             return false;
         }
-        $s = new AttrScanner($n);
+        $s = new AttrScanner($n->doc->source, $n->start, Attrs::openTagEnd($n));
         while ($s->next()) {
             if (Chars::equalFold($s->name(), $name)) {
                 return true;
@@ -263,7 +263,7 @@ final class Attrs
             return $list;
         }
         $doc = $n->doc;
-        $s = new AttrScanner($n);
+        $s = new AttrScanner($n->doc->source, $n->start, Attrs::openTagEnd($n));
         while ($s->next()) {
             $name = $s->name();
             foreach ($list as $a) {
