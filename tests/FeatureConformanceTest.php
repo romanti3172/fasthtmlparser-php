@@ -9,16 +9,20 @@ use PHPUnit\Framework\TestCase;
 use Z3l\FastHtmlParser\Html;
 use Z3l\FastHtmlParser\HtmlDocument;
 use Z3l\FastHtmlParser\HtmlForm;
+use Z3l\FastHtmlParser\Json;
+use Z3l\FastHtmlParser\JsonObject;
 use Z3l\FastHtmlParser\MarkdownOptions;
 use Z3l\FastHtmlParser\SanitizeOptions;
+use Z3l\FastHtmlParser\StructuredData;
+use Z3l\FastHtmlParser\StructuredItem;
 
 /**
  * The features built on the parser, compared with what z3l.FastHtmlParser (.NET) makes of the same pages
  * (tools/conformance/Features.cs; the format is described in tools/conformance/README.md). Tags are named by their
  * index in document order. Two sets of pages: the parser's conformance pages (testdata/conformance/input, expected in
  * testdata/features/expected-conformance) and the pages made from the .NET feature tests (testdata/features/input,
- * expected in testdata/features/expected). This port has attributes(), forms, markdown() and sanitize() so far: the
- * other fields of the data (JSON-LD, Article) are not read yet.
+ * expected in testdata/features/expected). This port has attributes(), forms, markdown(), sanitize() and jsonLd() so
+ * far: the Article fields of the data are not read yet.
  */
 final class FeatureConformanceTest extends TestCase
 {
@@ -112,6 +116,124 @@ final class FeatureConformanceTest extends TestCase
         foreach ($scopes as $k => $n) {
             $this->assertSame($want['scopes'][$k], [$n->index(), $n->sanitize()], 'scope ' . $n->index());
         }
+    }
+
+    /**
+     * jsonLd(): every item with its types, id, position, value (compared as JSON with the numbers as written: the
+     * expected file is read with this port's own reader, which keeps them) and what every getter gives for each of
+     * its properties; the positions of the blocks that could not be read; findAll() for every type on the page and
+     * findById() for every id.
+     */
+    #[DataProvider('pages')]
+    public function testJsonLd(string $input, string $expected): void
+    {
+        $want = Json::parse(file_get_contents(self::DATA . $expected))->get('jsonLd');
+        $data = HtmlDocument::parse(file_get_contents(self::DATA . $input), self::PAGE_URL)->jsonLd();
+
+        $wantItems = $want->get('items');
+        $this->assertSame(count($wantItems), count($data->items), 'items');
+        foreach ($data->items as $k => $item) {
+            $w = $wantItems[$k];
+            $this->assertSame(Json::write($w->get('types')), Json::write($item->types), "item $k: types");
+            $this->assertSame($w->get('id'), $item->id, "item $k: id");
+            $this->assertSame((int) $w->get('position')->text, $item->position, "item $k: position");
+            $this->assertSame(Json::write($w->get('value')), Json::write($item->value), "item $k: value");
+            $wantGetters = $w->get('getters');
+            $getters = self::getters($item);
+            $this->assertSame($wantGetters->names, $getters->names, "item $k: properties");
+            foreach ($getters->names as $g => $name) {
+                $this->assertSame(Json::write($wantGetters->values[$g]), Json::write($getters->values[$g]), "item $k: getters of $name");
+            }
+        }
+        $this->assertSame(Json::write($want->get('errors')), Json::write(array_map(static fn ($e): int => $e->position, $data->errors)), 'errors');
+
+        $types = [];
+        $ids = [];
+        foreach ($data->items as $item) {
+            self::collect($item->value, $types, $ids, 0);
+        }
+        $this->assertSame(self::sortedNames($want->get('findAll')), self::sorted(array_keys($types)), 'findAll: types');
+        foreach ($want->get('findAll') as $type => $found) {
+            $this->assertSame(Json::write($found), Json::write(array_map(self::short(...), $data->findAll((string) $type))), "findAll $type");
+        }
+        $this->assertSame(self::sortedNames($want->get('findById')), self::sorted(array_keys($ids)), 'findById: ids');
+        foreach ($want->get('findById') as $id => $found) {
+            $item = $data->findById((string) $id);
+            $this->assertSame(Json::write($found), Json::write($item === null ? null : self::short($item)), "findById $id");
+        }
+    }
+
+    /** What each getter gives for each property of the item (the first time a name comes: getters read the last). */
+    private static function getters(StructuredItem $item): JsonObject
+    {
+        $names = [];
+        $values = [];
+        foreach ($item->value->names as $name) {
+            if (in_array($name, $names, true)) {
+                continue;
+            }
+            $names[] = $name;
+            $values[] = new JsonObject(['string', 'strings', 'decimal', 'url', 'urls', 'items'], [
+                $item->getString($name),
+                $item->getStrings($name),
+                $item->getDecimal($name),
+                $item->getUrl($name),
+                $item->getUrls($name),
+                array_map(self::short(...), $item->getItems($name)),
+            ]);
+        }
+        return new JsonObject($names, $values);
+    }
+
+    private static function short(StructuredItem $item): JsonObject
+    {
+        return new JsonObject(['types', 'id', 'value'], [$item->types, $item->id, $item->value]);
+    }
+
+    /** Every "@type" and "@id" in the value, as Collect of Features.cs gathers them. */
+    private static function collect(mixed $value, array &$types, array &$ids, int $depth): void
+    {
+        if ($depth > 64) {
+            return;
+        }
+        if (is_array($value)) {
+            foreach ($value as $v) {
+                self::collect($v, $types, $ids, $depth + 1);
+            }
+            return;
+        }
+        if (!$value instanceof JsonObject) {
+            return;
+        }
+        foreach ($value as $name => $v) {
+            if ($name === '@type') {
+                foreach (is_array($v) ? $v : [$v] as $t) {
+                    if (is_string($t)) {
+                        $types[$t] = true;
+                    }
+                }
+            } elseif ($name === '@id') {
+                if (is_string($v)) {
+                    $ids[$v] = true;
+                }
+            } else {
+                self::collect($v, $types, $ids, $depth + 1);
+            }
+        }
+    }
+
+    /** @return list<string> */
+    private static function sortedNames(JsonObject $o): array
+    {
+        return self::sorted($o->names);
+    }
+
+    /** @return list<string> */
+    private static function sorted(array $keys): array
+    {
+        $keys = array_map('strval', $keys);
+        sort($keys, SORT_STRING);
+        return $keys;
     }
 
     /** SanitizeA() of Features.cs. */

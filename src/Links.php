@@ -17,8 +17,9 @@ final class Links
     private const MODE_FRAGMENT = 3;
 
     private const DEFAULT_PORTS = ['http' => '80', 'https' => '443', 'ftp' => '21', 'ws' => '80', 'wss' => '443'];
-    private const RESERVED_FOR_DISPLAY = '%/?#[]@:!$&\'()*+,;=';
+    private const RESERVED_FOR_DISPLAY = '%/?#[]@:!$&\'()*+,;=\\';
     private const UPPER_HEX = '0123456789ABCDEF';
+    private const SLASH_SCHEMES = ['http' => true, 'https' => true, 'ftp' => true, 'ws' => true, 'wss' => true, 'file' => true];
 
     private function __construct()
     {
@@ -146,15 +147,51 @@ final class Links
         $out = '';
         $from = 0;
         $n = strlen($s);
+        // a '#' in the fragment stays as it is, unless the fragment has an escape that System.Uri keeps
+        $hash = $mode === self::MODE_FRAGMENT && !self::hasKeptEscape($s);
         for ($i = 0; $i < $n; $i++) {
             $c = ord($s[$i]);
-            if ($c < 0x20 || $c === 0x7f || str_contains("!$&'()*+,;=:@[]%", $s[$i]) || !self::shouldEscape($c, $mode)) {
+            if ($c < 0x20 || $c === 0x7f || str_contains("!$&'()*+,;=:@[]%\\", $s[$i]) || !self::shouldEscape($c, $mode)
+                || ($c === 0x23 && $hash)) {
                 continue;
             }
             $out .= substr($s, $from, $i - $from) . '%' . self::UPPER_HEX[$c >> 4] . self::UPPER_HEX[$c & 15];
             $from = $i + 1;
         }
         return $from === 0 ? $s : $out . substr($s, $from);
+    }
+
+    /**
+     * Whether the text has a percent-escape that System.Uri does not decode when it reads an address: one of a char
+     * that is not unreserved (%20, %2F, %25...), or of bytes that are not a char an IRI may hold (%FF).
+     */
+    private static function hasKeptEscape(string $s): bool
+    {
+        $n = strlen($s);
+        for ($i = strpos($s, '%'); $i !== false && $i < $n; $i = strpos($s, '%', $i)) {
+            if ($i + 2 >= $n || !ctype_xdigit($s[$i + 1]) || !ctype_xdigit($s[$i + 2])) {
+                return true;
+            }
+            $c = self::unhex(substr($s, $i + 1, 2));
+            if ($c < 0x80) {
+                if (!ctype_alnum(chr($c)) && !str_contains('-._~', chr($c))) {
+                    return true;
+                }
+                $i += 3;
+                continue;
+            }
+            $j = $i;
+            $run = '';
+            while ($j + 2 < $n && $s[$j] === '%' && ctype_xdigit($s[$j + 1]) && ctype_xdigit($s[$j + 2]) && ($v = self::unhex(substr($s, $j + 1, 2))) >= 0x80) {
+                $run .= chr($v);
+                $j += 3;
+            }
+            if (str_contains(self::iriChars($run, substr($s, $i, $j - $i), false), '%')) {
+                return true;
+            }
+            $i = $j;
+        }
+        return false;
     }
 
     // ----- parsing -----
@@ -454,7 +491,7 @@ final class Links
      * Decodes %XX escapes except those of reserved and control characters; escaped bytes of non-ASCII text are
      * decoded when they form valid UTF-8.
      */
-    private static function unescapeForDisplay(string $s): string
+    private static function unescapeForDisplay(string $s, bool $query = false): string
     {
         if (!str_contains($s, '%')) {
             return $s;
@@ -476,7 +513,7 @@ final class Links
                 $i += 3;
                 continue;
             }
-            // a run of escaped bytes >= 0x80: decoded together when it is valid UTF-8
+            // a run of escaped bytes >= 0x80: each char of valid UTF-8 that an IRI may hold is decoded
             $j = $i;
             $run = '';
             while ($j + 2 < $n && $s[$j] === '%' && ctype_xdigit($s[$j + 1]) && ctype_xdigit($s[$j + 2])) {
@@ -487,10 +524,63 @@ final class Links
                 $run .= chr($v);
                 $j += 3;
             }
-            $out .= preg_match('//u', $run) ? $run : substr($s, $i, $j - $i);
+            $out .= self::iriChars($run, substr($s, $i, $j - $i), $query);
             $i = $j;
         }
         return $out;
+    }
+
+    /**
+     * The bytes of $run (each one written as %XX in $escaped) with the chars an IRI may hold as they are and the
+     * others escaped, as System.Uri writes them: U+00A0–U+D7FF, U+F900–U+FDCF, U+FDF0–U+FFEF and the planes 1–13
+     * without their last two code points; private use (U+E000–U+F8FF and the planes 15, 16) only in the query.
+     * U+FFFD, U+0080–U+009F and invalid UTF-8 stay escaped.
+     */
+    private static function iriChars(string $run, string $escaped, bool $query): string
+    {
+        $out = '';
+        $n = strlen($run);
+        for ($k = 0; $k < $n;) {
+            $length = preg_match('/\G(?:[\xc2-\xdf][\x80-\xbf]|\xe0[\xa0-\xbf][\x80-\xbf]|[\xe1-\xec\xee\xef][\x80-\xbf]{2}'
+                . '|\xed[\x80-\x9f][\x80-\xbf]|\xf0[\x90-\xbf][\x80-\xbf]{2}|[\xf1-\xf3][\x80-\xbf]{3}|\xf4[\x80-\x8f][\x80-\xbf]{2})/',
+                $run, $m, 0, $k) === 1 ? strlen($m[0]) : 0;
+            if ($length > 0 && self::iriAllowed(Chars::codePoint($m[0]), $query)) {
+                $out .= $m[0];
+            } else {
+                $length = max($length, 1);
+                $out .= substr($escaped, $k * 3, $length * 3);
+            }
+            $k += $length;
+        }
+        return $out;
+    }
+
+    private static function iriAllowed(int $cp, bool $query): bool
+    {
+        if ($cp < 0x10000) {
+            return ($cp >= 0xA0 && $cp <= 0xD7FF) || ($cp >= 0xF900 && $cp <= 0xFDCF) || ($cp >= 0xFDF0 && $cp <= 0xFFEF)
+                || ($query && $cp >= 0xE000 && $cp <= 0xF8FF);
+        }
+        if (($cp & 0xFFFF) > 0xFFFD) {
+            return false;
+        }
+        return $cp < 0xE0000 || ($cp >= 0xE1000 && $cp < 0xF0000) || ($query && $cp >= 0xF0000);
+    }
+
+    /** The raw query with each non-ASCII char an IRI may not hold escaped (see iriChars). */
+    private static function displayQuery(string $query): string
+    {
+        if (preg_match('/[\x80-\xff]/', $query) !== 1) {
+            return self::unescapeForDisplay($query, true);
+        }
+        $escaped = preg_replace_callback('/[\x80-\xff]+/', static function (array $m): string {
+            $hex = '';
+            foreach (str_split($m[0]) as $byte) {
+                $hex .= '%' . strtoupper(bin2hex($byte));
+            }
+            return $hex;
+        }, $query);
+        return self::unescapeForDisplay($escaped, true);
     }
 
     /**
@@ -510,7 +600,7 @@ final class Links
                     $b .= $u->user . '@';
                 }
                 [$host, $port] = self::splitHostPort($u->host);
-                $b .= Chars::lower(Chars::scrub($host));
+                $b .= str_contains($host, ':') ? '[' . Chars::asciiLower($host) . ']' : Chars::lower(Chars::scrub($host));
                 if ($port !== '' && $port !== (self::DEFAULT_PORTS[Chars::asciiLower($u->scheme)] ?? null)) {
                     $b .= ':' . $port;
                 }
@@ -522,7 +612,7 @@ final class Links
             $b .= self::unescapeForDisplay($path);
         }
         if ($u->rawQuery !== '' || $u->forceQuery) {
-            $b .= '?' . self::unescapeForDisplay($u->rawQuery);
+            $b .= '?' . self::displayQuery($u->rawQuery);
         }
         if ($u->fragment !== '' || $u->forceFragment) {
             $b .= '#' . self::unescapeForDisplay(self::escapedFragment($u));
@@ -583,11 +673,69 @@ final class Links
      */
     public static function resolveRelative(string $link, Url $base): ?string
     {
+        // System.Uri escapes a '%' that starts no escape, and reads '\' as '/' in the path of http, https, ftp, ws, file
+        if (str_contains($link, '%')) {
+            $link = preg_replace('/%(?![0-9A-Fa-f]{2})/', '%25', $link);
+        }
+        if (str_contains($link, '\\') && isset(self::SLASH_SCHEMES[$base->scheme])) {
+            $end = strcspn($link, '?#');
+            $slashes = strtr(substr($link, 0, $end), '\\', '/') . substr($link, $end);
+            // "/\x" is the path "//x", not the host x
+            $link = str_starts_with($slashes, '//') && !str_starts_with($link, '//') ? '/.' . $slashes : $slashes;
+        }
+        // an escaped dot is a dot: "%2e%2e/" goes up a level
+        if (stripos($link, '%2e') !== false) {
+            $end = strcspn($link, '?#');
+            $link = str_ireplace('%2e', '.', substr($link, 0, $end)) . substr($link, $end);
+        }
         try {
             return self::displayString(self::resolveReference($base, self::parseReference(Chars::trimSpace($link))));
         } catch (\UnexpectedValueException) {
             return null;
         }
+    }
+
+    /**
+     * An address made absolute against the page as Uri.TryCreate(baseUri, url) does it when Uri.TryCreate(url,
+     * UriKind.Absolute) does not give an address that is not a file (the way JSON-LD resolves them): the address as it
+     * is when it has its own scheme or cannot be made absolute. A UNC path ("\\host\share") and a DOS path ("C:\x") are
+     * file addresses; "https:x", without "//", is relative when the page has that scheme.
+     */
+    public static function resolveString(string $url, Url $base): string
+    {
+        $link = Chars::trimSpace($url);
+        if (str_starts_with($link, '\\\\')) {
+            $path = ltrim(strtr(substr($link, 2), '\\', '/'), '/');
+            return 'file://' . (str_contains($path, '/') ? $path : $path . '/');
+        }
+        try {
+            [$scheme, $rest] = self::getScheme($link);
+        } catch (\UnexpectedValueException) {
+            $scheme = ''; // ":x"
+        }
+        if (strlen($scheme) === 1 && $rest === '') {
+            $link = './' . $link; // "x:" is a relative path
+        } elseif ($scheme !== '') {
+            $lower = Chars::asciiLower($scheme);
+            if (strlen($scheme) === 1 && ctype_alpha($scheme) && $rest !== '' && ($rest[0] === '/' || $rest[0] === '\\')) {
+                return 'file:///' . $scheme . ':' . strtr($rest, '\\', '/');
+            }
+            // "https://x" and "https:\\x" are addresses of their own, written as they are
+            if ($lower === 'file' || !isset(self::SLASH_SCHEMES[$lower]) || strtr(substr($rest, 0, 2), '\\', '/') === '//'
+                || $lower !== $base->scheme) {
+                return $url;
+            }
+            if ($rest === '') {
+                return self::displayString($base); // "https:" on an https page: the page itself
+            }
+            // "https:x" on an https page; "https: /x" is the path " /x"
+            $link = str_contains('/?#', $rest[0]) ? $rest : './' . $rest;
+        }
+        // "//host/path": System.Uri wants a host it can read ("//", "//#x", "//*p" are not made absolute)
+        if (str_starts_with($link, '//') && preg_match('~^//(?:[^/?#@]*@)?(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9_%\x80-\xff-]+(?:\.[A-Za-z0-9_%\x80-\xff-]+)*\.?)(?::[0-9]*)?(?:[/?#]|$)~', $link) !== 1) {
+            return $url;
+        }
+        return self::resolveRelative($link, $base) ?? $url;
     }
 
     /**

@@ -294,6 +294,30 @@ final class HtmlDocument implements \IteratorAggregate, \Countable
         return Sanitizer::document($this, $options);
     }
 
+    // ----- Structured data -----
+
+    /**
+     * The JSON-LD of the page: the items of its <script type="application/ld+json"> blocks (schema.org products,
+     * offers, breadcrumbs, articles, organizations...), with the blocks that could not be read in
+     * StructuredData::$errors. Nothing is thrown.
+     *
+     * - Arrays and "@graph" are opened into items; a block of "@context" only gives none.
+     * - The mistakes sites make are put right: raw line breaks and \' in strings, trailing commas and semicolons,
+     *   comments, <!-- --> and CDATA around the JSON, several objects one after another, a block escaped as HTML.
+     * - Each item keeps its JSON as the page wrote it (property order, numbers as text): StructuredItem::$value.
+     * - With a page URL (HtmlDocument::parse($html, $url)) StructuredItem::getUrl() gives absolute addresses.
+     *
+     *     $data = HtmlDocument::parse($html, 'https://shop.example.com/p/1')->jsonLd();
+     *     foreach ($data->findAll('Product') as $product) {
+     *         $offer = $product->getItem('offers');
+     *         echo $product->getString('name'), ': ', $offer?->getDecimal('price'), ' ', $offer?->getString('priceCurrency');
+     *     }
+     */
+    public function jsonLd(): StructuredData
+    {
+        return JsonLdReader::read($this);
+    }
+
     // ----- Markdown -----
 
     /**

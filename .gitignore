@@ -6,3 +6,4 @@ bench/vendor/
 bench/composer.lock
 tools/conformance/bin/
 tools/conformance/obj/
+bench/local/

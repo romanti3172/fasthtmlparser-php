@@ -32,12 +32,28 @@ Bringing the port up to z3l.FastHtmlParser 1.9 (to be released as 1.10.0 with th
   with `url(` / `expression` / escapes and bad `srcset` candidates are dropped; relative links made absolute against
   the page. One pass over the tag list, linear time on any markup; the output is byte for byte that of the .NET version
   on all 613 conformance pages (3,099 strings).
+- JSON-LD: `HtmlDocument::jsonLd()` and `Html::jsonLd($html, $url)` read the `<script type="application/ld+json">`
+  blocks of a page into `StructuredData` (`items`, `errors`, `find()`, `findAll()`, `findById()`) of
+  `StructuredItem` (`types` without the schema.org prefix, `id`, `position`, `source`, `value`; `is()`, `has()`,
+  `getString(s)()`, `getDecimal()`, `getUrl(s)()`, `getItem(s)()`). Arrays and `"@graph"` are opened, `{"@id"}`
+  references followed, addresses made absolute against the page URL; broken blocks are read again with the usual
+  mistakes put right (raw line breaks and bad escapes in strings, trailing commas and semicolons, comments, CDATA,
+  several objects in one block, a block escaped as HTML) and the rest are named in `errors`. The values keep the JSON
+  as written (`JsonObject`: property order and repeated properties; `JsonNumber`: the text of a number), read by the
+  port's own JSON reader, which accepts exactly what System.Text.Json accepts with the options of the .NET version;
+  `getDecimal()` gives the text of the .NET `decimal`. Identical to the .NET version on all 613 conformance pages.
 - Conformance with the .NET version for these features (`FeatureConformanceTest`) on 613 pages. `tools/conformance`
   is the canonical copy of the tool from z3l.FastHtmlParser, and `testdata/features` holds the .NET data of all
   features (Markdown, Sanitize, JSON-LD and Article too, for the next stages).
 
 ### Fixed
 
+- Links made absolute against the page are written as System.Uri writes them in more cases (`sanitize()` and
+  JSON-LD addresses; `href()` and `markdown()` where the display string is concerned): a `%` that starts no escape
+  becomes `%25`, `\` is `/` in the path of http(s), ftp, ws and file pages (`/\x` is the path `//x`), an escaped dot
+  is a dot for `..` (`%2e%2e/`), `%5C` stays escaped, a `#` in the fragment stays as written unless the fragment has
+  an escape that stays, an IPv6 host keeps its brackets, and of non-ASCII text only the chars an IRI may hold are
+  written as they are (U+FFFD, U+0080–U+009F, noncharacters and private use outside the query stay escaped).
 - A relative link with an empty fragment (`#`, `page.html#`) keeps it, as System.Uri does: `href="#"` on
   `https://example.com/p?q#top` gives `https://example.com/p?q#`, not the fragment of the page.
 - `href()`, `src()` and the links of `form()` / `markdown()` give the address of the .NET version for relative links
