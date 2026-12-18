@@ -212,10 +212,10 @@ The output is byte for byte the output of the .NET version (see below).
 
 | Sanitize with the default policy | fasthtmlparser | HTML Purifier | symfony/html-sanitizer |
 |---|---:|---:|---:|
-| A comment, 1 KB | **234 μs**, 72 KB | 792 μs, 56 KB | 317 μs, 1.1 MB |
-| quotes, 11 KB | **1.41 ms**, 131 KB | 5.18 ms, 251 KB | 2.49 ms, 1.3 MB |
-| laptops, 38 KB | **3.14 ms**, 165 KB | 12.54 ms, 652 KB | 5.74 ms, 1.6 MB |
-| books, 51 KB | **4.44 ms**, 257 KB | 15.75 ms, 775 KB | 7.50 ms, 1.6 MB |
+| A comment, 1 KB | **185 μs**, 16 KB | 1.02 ms, 56 KB | 397 μs, 1.1 MB |
+| quotes, 11 KB | **1.48 ms**, 89 KB | 6.79 ms, 251 KB | 3.14 ms, 1.3 MB |
+| laptops, 38 KB | **3.49 ms**, 132 KB | 16.46 ms, 652 KB | 7.91 ms, 1.6 MB |
+| books, 51 KB | **4.80 ms**, 220 KB | 23.66 ms, 775 KB | 11.38 ms, 1.6 MB |
 
 PHP 8.4 with the JIT, Ryzen 7 3800X; time per call and the peak of PHP memory in a call; `php bench.php 2 sanitize`
 (see Benchmarks).
@@ -269,11 +269,21 @@ conformance page (see below), and on random pages and nine saved product and new
 
 | JSON-LD of a page: HTML → the values of its blocks | fasthtmlparser | Dom\HTMLDocument + json_decode | DOMDocument + json_decode | regex + json_decode |
 |---|---:|---:|---:|---:|
-JSONLD_TABLE
+| bbc, 374 KB | 2.54 ms, 370 KB | 4.68 ms, 2.6 MB | 9.65 ms, 4 KB | 218 μs, 5 KB |
+| engadget, 341 KB | 2.70 ms, 370 KB | 5.13 ms, 2.7 MB | 9.91 ms, 41 KB | 251 μs, 78 KB |
+| guardian-1, 1.1 MB | 1.77 ms, 370 KB | 7.66 ms, 3.8 MB | 22.35 ms, 4 KB | 502 μs, 6 KB |
+| nike, 797 KB | 4.56 ms, 690 KB | 8.67 ms, 4.1 MB | 18.61 ms, 83 KB | 567 μs, 103 KB |
+| nytimes-5, 922 KB | 1.92 ms, 210 KB | 6.53 ms, 3.5 MB | 16.20 ms, 31 KB | 450 μs, 49 KB |
+| schema-org-context-object, 448 KB | 1.83 ms, 218 KB | 4.20 ms, 2.6 MB | 9.63 ms, 42 KB | 334 μs, 76 KB |
+| theverge, 207 KB | 887 μs, 210 KB | 2.05 ms, 1.9 MB | 4.63 ms, 23 KB | 153 μs, 39 KB |
+| wikipedia-2, 1016 KB | 13.37 ms, 2.5 MB | 27.06 ms, 10.2 MB | 47.66 ms, 4 KB | 426 μs, 6 KB |
+| wikipedia-jsonld, 172 KB | 2.86 ms, 370 KB | 4.58 ms, 2.6 MB | 8.25 ms, 4 KB | 83 μs, 5 KB |
 
 PHP 8.4 with the JIT, Ryzen 7 3800X; time per call and the peak of PHP memory in a call; `php bench.php 2 jsonld`
 with the saved pages in `bench/local` (see Benchmarks). The others only find the blocks and `json_decode` them (no
 repairs, no items out of `"@graph"`, numbers as floats); the memory of libxml (`DOMDocument`) is not counted by PHP.
+The regular expression does not parse the page at all, so it is the fastest, and the first to miss a block (in a
+comment, a template, an attribute written otherwise) or to take one that is not there.
 
 ## Same results as the .NET version
 
