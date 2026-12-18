@@ -12,8 +12,8 @@ ask for them, and the values are substrings of the page.
 
 Ported so far: the parser, attributes (`attributes()` too), HTML5 entities, visible text and text with line breaks,
 `find` / `findAll`, navigation, links, XPath 1.0, CSS selectors, the one-call shortcuts, **forms** (`form()`,
-`forms()`, the fields a browser submits) and **HTML to Markdown** (`markdown()`). Sanitize, JSON-LD and `Article()` of
-the .NET version are not ported yet. There are also ports for
+`forms()`, the fields a browser submits), **HTML to Markdown** (`markdown()`) and the **HTML sanitizer**
+(`sanitize()`). JSON-LD and `Article()` of the .NET version are not ported yet. There are also ports for
 [Go](https://github.com/romanti3172/fasthtmlparser), [JavaScript](https://github.com/romanti3172/fasthtmlparser-js),
 [Rust](https://github.com/romanti3172/fasthtmlparser-rs), [Python](https://github.com/romanti3172/fasthtmlparser-py)
 and [Java](https://github.com/romanti3172/fasthtmlparser-java).
@@ -173,6 +173,49 @@ Html::toMarkdown('<h2>Title</h2><p>Some <b>bold</b> text</p>');   // "## Title\n
 The output is byte for byte the output of the .NET version (see below), so the same page gives the same Markdown in
 every language.
 
+## Sanitizing HTML
+
+`sanitize()` makes untrusted HTML (comments, posts, e-mails, scraped pages) safe to put in a page.
+
+```php
+use Z3l\FastHtmlParser\{Html, HtmlDocument, SanitizeOptions};
+
+$safe = Html::sanitize('<p onclick="steal()">Hi <script>alert(1)</script></p>');   // "<p>Hi </p>"
+
+$options = new SanitizeOptions(linkRel: 'nofollow noopener');   // every link gets this rel
+unset($options->allowedAttributes['style']);
+$options->allowedTags['iframe'] = true;                          // video embeds
+unset($options->removedWithContent['iframe']);
+$comment = HtmlDocument::parse($html, 'https://example.com/post/1')->sanitize($options);   // relative links made absolute
+
+$part = $doc->cssFirst('article')?->sanitize();                  // one tag with its content
+```
+
+- Only the allowed tags, attributes, URL schemes (`http`, `https`, `mailto`, `tel`, relative) and CSS properties
+  with plain values are kept. Every set of `SanitizeOptions` is an array keyed by name that starts with the defaults
+  (`SanitizeOptions::DEFAULT_TAGS`, ...) and can be changed in place or given to the constructor; the switches are
+  `allowDataAttributes`, `allowDataImages` (`data:image/png` and the like in `img src`), `absoluteUrls` and `linkRel`.
+  A tag that is not allowed is left out and its text stays; `script`, `style`, form controls, frames and media go with
+  their content.
+- Never kept, whatever the options say: event handlers, `srcdoc`, `script`, `style`, `template`, `noscript`, `svg`,
+  `math` and the other tags whose content a browser does not read as HTML. Hidden schemes (`JaVaScRiPt:`,
+  `jav&#x09;ascript:`, entities, control chars) are found; CSS with `url(`, `expression` or escapes is dropped.
+- The result is written anew: lower-case tags, attributes in double quotes, every text and value escaped, every
+  element closed and the end tags a browser would imply written where it would imply them. On random broken markup
+  the HTML5 parser of PHP 8.4 (`Dom\HTMLDocument`) finds only allowed elements and attributes in the result, and
+  sanitizing it again changes nothing (`SanitizeTest`).
+- One pass over the parsed tags, linear time on any markup (100,000 nested or unclosed tags: `SanitizeHardeningTest`).
+  `Html::sanitize()` sanitizes a fragment without a page URL: links stay as written.
+
+The output is byte for byte the output of the .NET version (see below).
+
+| Sanitize with the default policy | fasthtmlparser | HTML Purifier | symfony/html-sanitizer |
+|---|---:|---:|---:|
+BENCH_TABLE
+
+PHP 8.4 with the JIT, Ryzen 7 3800X; time per call and the peak of PHP memory in a call; `php bench.php 2 sanitize`
+(see Benchmarks).
+
 ## Same results as the .NET version
 
 The conformance tests compare the port with z3l.FastHtmlParser 1.4.1 (.NET) on 121 pages: the test fixtures, the
@@ -198,6 +241,10 @@ page cut off, and copies saved with CR LF and with a lone CR.
   (`article, main, table, ul, ol, blockquote, pre, dl, form, p`) with and without links: 3,065 strings, all identical.
   `MarkdownTest` has the cases of the .NET unit tests and the Markdown the .NET version saved for the fixture pages,
   `MarkdownHardeningTest` the hostile markup (100,000-deep nesting, huge tables, long runs of special chars).
+- `FeatureConformanceTest::testSanitize`: `sanitize()` of each of the 613 pages with the default options and with the
+  two option sets of `Features.cs` (every switch of `SanitizeOptions` used), `Html::sanitize()` of the source, and
+  `sanitize()` of the same blocks: 3,099 strings, all identical. `SanitizeTest` has the XSS cases of the .NET unit
+  tests and the random-markup check, `SanitizeHardeningTest` the hostile markup.
 
 All pass, with one documented exception: on the page nested 600 levels deep, where the .NET result depends on the
 order of an unstable sort.

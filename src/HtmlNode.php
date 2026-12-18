@@ -518,6 +518,18 @@ final class HtmlNode implements \Stringable
         return array_map(static fn (HtmlNode $f): HtmlForm => new HtmlForm($f), $this->findAll(Query::by(Tag::Form)));
     }
 
+    // ----- Sanitize -----
+
+    /**
+     * The tag with its content as safe HTML: only the allowed tags, attributes, URL schemes and CSS properties are
+     * kept (see HtmlDocument::sanitize() and SanitizeOptions). The tag itself is kept only when it is allowed: a body
+     * gives its content.
+     */
+    public function sanitize(?SanitizeOptions $options = null): string
+    {
+        return Sanitizer::node($this, $options);
+    }
+
     // ----- Markdown -----
 
     /**

@@ -289,6 +289,7 @@ final class Links
             $frag = substr($rawUrl, $hash + 1);
             $u->fragment = self::unescape($frag, self::MODE_FRAGMENT);
             $u->rawFragment = self::escape($u->fragment, self::MODE_FRAGMENT) === $frag ? '' : $frag;
+            $u->forceFragment = $frag === '';
         }
         return $u;
     }
@@ -415,7 +416,7 @@ final class Links
         }
         if ($ref->path === '' && !$ref->forceQuery && $ref->rawQuery === '') {
             $url->rawQuery = $base->rawQuery;
-            if ($ref->fragment === '') {
+            if ($ref->fragment === '' && !$ref->forceFragment) {
                 $url->fragment = $base->fragment;
                 $url->rawFragment = $base->rawFragment;
             }
@@ -523,7 +524,7 @@ final class Links
         if ($u->rawQuery !== '' || $u->forceQuery) {
             $b .= '?' . self::unescapeForDisplay($u->rawQuery);
         }
-        if ($u->fragment !== '') {
+        if ($u->fragment !== '' || $u->forceFragment) {
             $b .= '#' . self::unescapeForDisplay(self::escapedFragment($u));
         }
         return Chars::scrub($b);
@@ -573,6 +574,19 @@ final class Links
             return self::displayString(self::resolveReference($base, self::parseReference(Chars::trimSpace($link))));
         } catch (\UnexpectedValueException) {
             return $link;
+        }
+    }
+
+    /**
+     * A link without a scheme, already decoded, made absolute against the page as System.Uri combines them; null when
+     * it cannot be.
+     */
+    public static function resolveRelative(string $link, Url $base): ?string
+    {
+        try {
+            return self::displayString(self::resolveReference($base, self::parseReference(Chars::trimSpace($link))));
+        } catch (\UnexpectedValueException) {
+            return null;
         }
     }
 

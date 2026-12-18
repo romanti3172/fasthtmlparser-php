@@ -23,12 +23,23 @@ Bringing the port up to z3l.FastHtmlParser 1.9 (to be released as 1.10.0 with th
   images made absolute against the page URL (lazy images from `data-src`), escaping only where Markdown would read the
   text as its own. One pass over the tag list, linear time on any markup; the output is byte for byte that of the .NET
   version on all 613 conformance pages (3,065 strings).
+- HTML sanitizer: `HtmlDocument::sanitize()`, `HtmlNode::sanitize()` (the tag with its content) and
+  `Html::sanitize()`, with `SanitizeOptions`: the sets of allowed tags, attributes, URL attributes, schemes and CSS
+  properties and the tags removed with their content (arrays keyed by name, starting with the defaults), and
+  `allowDataAttributes`, `allowDataImages`, `absoluteUrls`, `linkRel`. The result is written anew (lower-case tags,
+  quoted and escaped values, every element closed, the end tags a browser implies); event handlers, `srcdoc`, script,
+  style, template, svg, math and the other raw-text and foreign tags are never kept; hidden `javascript:` schemes, CSS
+  with `url(` / `expression` / escapes and bad `srcset` candidates are dropped; relative links made absolute against
+  the page. One pass over the tag list, linear time on any markup; the output is byte for byte that of the .NET version
+  on all 613 conformance pages (3,099 strings).
 - Conformance with the .NET version for these features (`FeatureConformanceTest`) on 613 pages. `tools/conformance`
   is the canonical copy of the tool from z3l.FastHtmlParser, and `testdata/features` holds the .NET data of all
   features (Markdown, Sanitize, JSON-LD and Article too, for the next stages).
 
 ### Fixed
 
+- A relative link with an empty fragment (`#`, `page.html#`) keeps it, as System.Uri does: `href="#"` on
+  `https://example.com/p?q#top` gives `https://example.com/p?q#`, not the fragment of the page.
 - `href()`, `src()` and the links of `form()` / `markdown()` give the address of the .NET version for relative links
   that net/url refuses or writes otherwise: with a control char (`jav&#9;ascript:x` is a path relative to the page,
   the char kept as written), with `:` in the first segment (`java script:x`, `:x`), and a path that needs escaping
