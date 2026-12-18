@@ -241,6 +241,18 @@ Scrape a page: parse and extract the records. Books: 20 × title, price, rating;
 | books | **680 μs** | 844 μs | 944 μs | 1.08 ms | 1.20 ms | 2.01 ms | 4.57 ms | 3.18 ms | 2.86 ms |
 | quotes | **273 μs** | 330 μs |  | 420 μs |  |  | 1.98 ms |  | 965 μs |
 
+HTML → Markdown: fasthtmlparser parses the page and calls `markdown()`; league/html-to-markdown 5.2 converts the
+page with `strip_tags`, `hard_break` and the head, scripts and styles removed. Memory is the peak of one call as PHP
+counts it: the DOM that league/html-to-markdown builds lives in libxml2 and is not in its figures.
+
+| Page | fasthtmlparser | league/html-to-markdown | fasthtmlparser memory | league/html-to-markdown memory |
+|---|---:|---:|---:|---:|
+| quotes, 11 KB | **595 μs** | 4.11 ms | 89 KB | 19 KB |
+| laptops, 38 KB | **1.31 ms** | 12.36 ms | 132 KB | 49 KB |
+| books, 51 KB | **1.54 ms** | 15.57 ms | 209 KB | 58 KB |
+| books x10, 510 KB | **15.92 ms** | 39.78 ms | 1.3 MB | 1.4 MB |
+| books without `</li>` `</p>` | **1.77 ms** | 15.98 ms | 209 KB | 54 KB |
+
 The full output is in `bench-results.md`. paquettg/php-html-parser is not included: its last release needs
 guzzlehttp/psr7 1.x, which Composer refuses to install because of its security advisories.
 

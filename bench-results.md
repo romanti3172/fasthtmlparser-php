@@ -30,3 +30,13 @@ Scrape a page (parse + extract the records):
 | quotes, Dom\HTMLDocument CSS | 420 μs |
 | quotes, DomCrawler CSS | 1.98 ms |
 | quotes, simple_html_dom | 965 μs |
+
+HTML → Markdown (fasthtmlparser: parse + markdown(); time, and the memory at the peak of a call):
+
+| Page | fasthtmlparser | league/html-to-markdown | fasthtmlparser memory | league/html-to-markdown memory |
+|---|---:|---:|---:|---:|
+| quotes, 11 KB | 595 μs | 4.11 ms | 89 KB | 19 KB |
+| laptops, 38 KB | 1.31 ms | 12.36 ms | 132 KB | 49 KB |
+| books, 51 KB | 1.54 ms | 15.57 ms | 209 KB | 58 KB |
+| books x10, 510 KB | 15.92 ms | 39.78 ms | 1.3 MB | 1.4 MB |
+| books without `</li>` `</p>` | 1.77 ms | 15.98 ms | 209 KB | 54 KB |
