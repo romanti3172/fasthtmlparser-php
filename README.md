@@ -383,8 +383,7 @@ PHP strings are UTF-8 bytes, so positions (`start()`, `end()`) are **byte offset
 and Python ports: `substr($doc->source(), $tag->start(), ...)` works with them. (.NET, Java and JavaScript count UTF-16
 units; the conformance data holds byte offsets, so every port is checked against the same numbers.) XPath counts as
 .NET does: `string-length()` gives UTF-16 units (an emoji is 2), `substring()` and `translate()` work on characters.
-Intended differences: `textLineBreaks()` and `ReadableArticle::textContent()` join lines with `"\n"` on every OS
-(.NET uses `Environment.NewLine`, so its `Length` counts a CR more per line on Windows), a
+Intended differences: `textLineBreaks()` joins lines with `"\n"` on every OS (.NET uses `Environment.NewLine`), a
 missing value is `""` where .NET returns null (`Html::toMarkdown('')` too), `getDecimal()` gives the text of the
 .NET decimal, and a JSON string with an escaped half of a surrogate pair (`"\ud800"`) gives U+FFFD where .NET throws. Links resolved against the page are written
 as .NET's `System.Uri` writes them (host in lower case, no default port, readable escapes, the chars of the link kept
