@@ -51,7 +51,9 @@ Bringing the port up to z3l.FastHtmlParser 1.9 (to be released as 1.10.0 with th
   list, the text is counted in one pass), linear time on hostile markup. Identical to the .NET version on all 613
   conformance pages and on the 130 test pages of Mozilla Readability (every field of the article); 2.5 to 3 times
   faster than fivefilters/readability.php over those pages.
-- Conformance with the .NET version for these features (`FeatureConformanceTest`) on 613 pages. `tools/conformance`
+- Conformance with the .NET version for these features (`FeatureConformanceTest`) on 613 pages; the article data is
+  that of .NET with `Length` the same on every OS (the UTF-16 length of the text, its lines joined with LF), so
+  `length()` is compared as it is. `tools/conformance`
   is the canonical copy of the tool from z3l.FastHtmlParser, and `testdata/features` holds the .NET data of all
   features (Markdown, Sanitize, JSON-LD and Article too, for the next stages).
 

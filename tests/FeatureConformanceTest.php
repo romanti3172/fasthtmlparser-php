@@ -164,9 +164,7 @@ final class FeatureConformanceTest extends TestCase
     }
 
     /**
-     * isProbablyReadable() and article(): every field of the article, byte for byte. "length" is in UTF-16 code units;
-     * the data was made on Windows, where .NET joins the lines of TextContent with CR LF (Environment.NewLine) and counts
-     * both chars, so it is compared with length() plus the number of line breaks (textContent() joins them with LF).
+     * isProbablyReadable() and article(): every field of the article, byte for byte; "length" in UTF-16 code units.
      */
     #[DataProvider('pages')]
     public function testArticle(string $input, string $expected): void
@@ -200,7 +198,7 @@ final class FeatureConformanceTest extends TestCase
             'language' => $article->language,
             'content' => $article->content,
             'textContent' => $text,
-            'length' => $article->length() + substr_count($text, "\n"),
+            'length' => $article->length(),
         ];
     }
 
