@@ -56,6 +56,27 @@ final class Html
         return $html === '' ? StructuredData::empty() : HtmlDocument::parse($html, $url)->jsonLd();
     }
 
+    /**
+     * The article of a page (Mozilla's Readability): HtmlDocument::parse($html, $url)->article(), and null for "" and
+     * for a page in which no text was found. With the URL the links and images of the article are absolute.
+     *
+     *     $article = Html::article($html, 'https://example.com/news/1');
+     *     echo $article?->title, "\n", $article?->markdown();
+     */
+    public static function article(string $html, string $url = ''): ?ReadableArticle
+    {
+        return $html === '' ? null : HtmlDocument::parse($html, $url)->article();
+    }
+
+    /**
+     * A quick test of whether a page has an article to take: HtmlDocument::parse($html)->isProbablyReadable(), false
+     * for "".
+     */
+    public static function isProbablyReadable(string $html, int $minContentLength = 140, float $minScore = 20): bool
+    {
+        return $html !== '' && HtmlDocument::parse($html)->isProbablyReadable($minContentLength, $minScore);
+    }
+
     /** Decodes the HTML character references in text (&amp;amp;, &amp;#169;, ...); CR LF and a lone CR become LF. */
     public static function decode(string $text): string
     {

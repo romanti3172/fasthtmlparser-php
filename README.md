@@ -13,8 +13,8 @@ ask for them, and the values are substrings of the page.
 Ported so far: the parser, attributes (`attributes()` too), HTML5 entities, visible text and text with line breaks,
 `find` / `findAll`, navigation, links, XPath 1.0, CSS selectors, the one-call shortcuts, **forms** (`form()`,
 `forms()`, the fields a browser submits), **HTML to Markdown** (`markdown()`), the **HTML sanitizer** (`sanitize()`)
-and **JSON-LD** (`jsonLd()`, schema.org structured data). `Article()` of the .NET version is not ported yet. There are
-also ports for
+**JSON-LD** (`jsonLd()`, schema.org structured data) and **article extraction** (`article()`, by the method of
+Mozilla's Readability): everything the .NET version has. There are also ports for
 [Go](https://github.com/romanti3172/fasthtmlparser), [JavaScript](https://github.com/romanti3172/fasthtmlparser-js),
 [Rust](https://github.com/romanti3172/fasthtmlparser-rs), [Python](https://github.com/romanti3172/fasthtmlparser-py)
 and [Java](https://github.com/romanti3172/fasthtmlparser-java).
@@ -285,6 +285,57 @@ repairs, no items out of `"@graph"`, numbers as floats); the memory of libxml (`
 The regular expression does not parse the page at all, so it is the fastest, and the first to miss a block (in a
 comment, a template, an attribute written otherwise) or to take one that is not there.
 
+## Article extraction
+
+`article()` finds the main content of a page, by the method of Mozilla's Readability (the reader view of Firefox):
+the article without the menus, sidebars, comments, ads and footers around it.
+
+```php
+use Z3l\FastHtmlParser\{Html, HtmlDocument};
+
+$doc = HtmlDocument::parse($html, 'https://example.com/news/2026/11/foxes');
+
+if ($doc->isProbablyReadable() && ($article = $doc->article()) !== null) {   // the quick test passes over lists
+    echo "{$article->title} by {$article->byline}, {$article->publishedTime}\n";
+    $markdown = $article->markdown();      // for a language model
+    $clean = $article->content;            // clean HTML, safe to show
+}
+
+$article = Html::article($html, $url);     // the same in one call; null for "" and for a page without text
+```
+
+- `title`, `byline`, `excerpt`, `siteName`, `publishedTime`, `image` from JSON-LD, Open Graph, Twitter and Dublin
+  Core metadata, or from the page itself (`<title>` without the site name, a byline, the first paragraph);
+  `language` from `<html lang>`. Each is null when it is not found. `{"@id"}` references in JSON-LD are not followed
+  here, as in the .NET version: on real pages the publisher they lead to is the company rather than the site, and
+  `og:site_name` / `og:image` are what the site meant.
+- `content` is the article as clean HTML, written by `sanitize()`: paragraphs, headings, lists, tables of data, links,
+  images (lazy ones from `data-src`) and code, absolute with the page URL; `markdown()` and `textContent()` are made
+  from it. `length()` is the length of `textContent()` in UTF-16 code units, as .NET and JavaScript count it.
+- `isProbablyReadable(int $minContentLength = 140, float $minScore = 20)` is Readability's `isProbablyReaderable`:
+  enough paragraphs of shown text outside the parts that look like sidebars; much faster than `article()`.
+- The page is not changed: what Readability removes is marked in the tag list, the text is counted in one pass, and
+  the time grows linearly with the page also on hostile markup (100,000 nested divs, headings or bylines).
+- The result is that of the .NET version byte for byte (every field of the article, see below). On the 130 test pages
+  of Mozilla Readability the text of the article matches the one Readability.js gives at 0.99 (mean F1 by words).
+
+| Article of a page: HTML → title, metadata, content | fasthtmlparser | fivefilters/readability.php 4.1 | andreskrey/readability.php 2.1 |
+|---|---:|---:|---:|
+| all 130 test pages of Mozilla Readability | **1.54 s** | 4.67 s | 4.72 s |
+| hukumusume, 24 KB | **11.0 ms**, 539 KB | 49.2 ms, 1.3 MB | 30.9 ms, 48 KB |
+| ietf-1, 63 KB | **14.4 ms**, 893 KB | 31.0 ms, 1.4 MB | 16.9 ms, 143 KB |
+| medicalnewstoday, 147 KB | 9.25 ms, 900 KB | 43.7 ms, 1.8 MB | **8.67 ms**, 151 KB |
+| telegraph, 206 KB | **11.5 ms**, 1.5 MB | 30.7 ms, 2.3 MB | 22.3 ms, 220 KB |
+| wikipedia-4, 286 KB | **45.0 ms**, 3.1 MB | 194.9 ms, 2.8 MB | 69.6 ms, 291 KB |
+| yahoo-2, 1.6 MB | **22.2 ms**, 2.9 MB | 73.4 ms, 5.9 MB | 107.1 ms, 1.6 MB |
+| text like that of Readability.js (mean F1 of words, 130 pages) | **0.990** | 0.985 | 0.936 |
+
+PHP 8.4 with the JIT, Ryzen 7 3800X; time per call (parse included) and the peak of PHP memory in a call;
+`FHP_READABILITY_PAGES=<readability>/test/test-pages php bench.php 2 article` (see Benchmarks). fivefilters builds
+the page with `Dom\HTMLDocument` (lexbor), andreskrey with `DOMDocument` (libxml2): that memory is not counted by PHP.
+andreskrey/readability.php is abandoned and needs psr/log 1, so it is installed apart, in `bench/andreskrey`.
+`isProbablyReadable()` of all 130 pages takes 269 ms, fivefilters' `Readerable::isProbablyReaderable()` 443 ms.
+
 ## Same results as the .NET version
 
 The conformance tests compare the port with z3l.FastHtmlParser 1.4.1 (.NET) on 121 pages: the test fixtures, the
@@ -318,6 +369,12 @@ page cut off, and copies saved with CR LF and with a lone CR.
   and value (compared as JSON with the numbers as written), what each getter gives for each of its properties, the
   positions of the blocks that could not be read, `findAll()` of every type and `findById()` of every id on the page:
   all identical. `JsonLdTest` has the cases of the .NET unit tests, the hostile blocks and the limits of `decimal`.
+- `FeatureConformanceTest::testArticle`: `isProbablyReadable()` and every field of `article()` (title, byline,
+  excerpt, siteName, publishedTime, image, language, content, textContent, length) on each of the 613 pages, and
+  `ArticleTest::testMozillaTestPagesGiveTheSameArticlesAsDotNet` the same on the 130 test pages of Mozilla Readability
+  (`testdata/features/expected-articles`; the pages are not in this repository: clone github.com/mozilla/readability
+  and set `FHP_READABILITY_PAGES` to its `test/test-pages`, as the CI does): all identical. `ArticleTest` has the
+  cases of the .NET unit tests and the hostile markup.
 
 All pass, with one documented exception: on the page nested 600 levels deep, where the .NET result depends on the
 order of an unstable sort.
@@ -326,7 +383,8 @@ PHP strings are UTF-8 bytes, so positions (`start()`, `end()`) are **byte offset
 and Python ports: `substr($doc->source(), $tag->start(), ...)` works with them. (.NET, Java and JavaScript count UTF-16
 units; the conformance data holds byte offsets, so every port is checked against the same numbers.) XPath counts as
 .NET does: `string-length()` gives UTF-16 units (an emoji is 2), `substring()` and `translate()` work on characters.
-Intended differences: `textLineBreaks()` joins lines with `"\n"` on every OS (.NET uses `Environment.NewLine`), a
+Intended differences: `textLineBreaks()` and `ReadableArticle::textContent()` join lines with `"\n"` on every OS
+(.NET uses `Environment.NewLine`, so its `Length` counts a CR more per line on Windows), a
 missing value is `""` where .NET returns null (`Html::toMarkdown('')` too), `getDecimal()` gives the text of the
 .NET decimal, and a JSON string with an escaped half of a surrogate pair (`"\ud800"`) gives U+FFFD where .NET throws. Links resolved against the page are written
 as .NET's `System.Uri` writes them (host in lower case, no default port, readable escapes, the chars of the link kept
@@ -396,6 +454,8 @@ Releases: push a tag `v<version>`; Packagist reads the version from the tag.
 - `src/HtmlDocument.php`, `src/HtmlNode.php`, `src/Query.php`: search, navigation and the generated shortcuts;
   `src/Links.php`: href / src; `src/TagAttribute.php`: what `attributes()` returns
 - `src/HtmlForm.php`: forms and the fields they submit (port of `HtmlForm.cs`)
+- `src/ArticleExtractor.php`, `src/ReadableArticle.php`: article extraction (port of `Core/Readability`,
+  `ReadableArticle.cs`)
 - `src/JsonLdReader.php`, `src/StructuredData.php`, `src/StructuredItem.php`: JSON-LD (port of `Core/JsonLd`,
   `StructuredData.cs`, `StructuredItem.cs`); `src/Json.php`, `src/JsonObject.php`, `src/JsonNumber.php`: the JSON
   reader and its values; `src/DotNetDecimal.php`: numbers parsed and written as .NET's `decimal`

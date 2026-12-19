@@ -2,11 +2,16 @@
 
 // Benchmarks of fasthtmlparser against other PHP HTML parsers: parsing pages, scraping records (parse + extract),
 // HTML → Markdown against league/html-to-markdown, sanitizing untrusted HTML against HTML Purifier and
-// symfony/html-sanitizer, and the JSON-LD of a page against Dom\HTMLDocument, DOMDocument and a regular expression
-// with json_decode. Every scraper is first checked to return exactly the same records.
+// symfony/html-sanitizer, the JSON-LD of a page against Dom\HTMLDocument, DOMDocument and a regular expression
+// with json_decode, and the article of a page (Readability) against fivefilters/readability.php and
+// andreskrey/readability.php. Every scraper is first checked to return exactly the same records.
 //
-//   composer install        (in this folder)
-//   php bench.php [seconds per measurement, default 2] [only: parse, scrape, markdown, sanitize or jsonld]
+//   composer install        (in this folder, and in andreskrey/ for andreskrey/readability.php, whose psr/log 1
+//                            cannot be installed together with the others)
+//   php bench.php [seconds per measurement, default 2] [only: parse, scrape, markdown, sanitize, jsonld or article]
+//
+// The article is measured on the test pages of Mozilla Readability (github.com/mozilla/readability,
+// test/test-pages; not in the repository) when FHP_READABILITY_PAGES names that folder.
 //
 // JSON-LD is measured on the pages bench/local/jsonld-*.html when there are any (saved product and news pages:
 // third-party content, not in the repository); without them on the books page with a product block.
@@ -19,6 +24,15 @@ declare(strict_types=1);
 error_reporting(E_ALL & ~E_DEPRECATED);
 
 require __DIR__ . '/vendor/autoload.php';
+
+// andreskrey/readability.php from its own folder; psr/log comes from the vendor above (it uses only NullLogger)
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'andreskrey\\Readability\\';
+    $dir = __DIR__ . '/andreskrey/vendor/andreskrey/readability.php/src/';
+    if (str_starts_with($class, $prefix) && is_dir($dir)) {
+        require $dir . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+    }
+});
 
 spl_autoload_register(static function (string $class): void {
     $prefix = 'Z3l\\FastHtmlParser\\';
@@ -429,6 +443,163 @@ function jsonLdPagesBench(array $pages, float $seconds): void
     echo "\n";
 }
 
+// ----- Article (Readability) -----
+
+const ARTICLE_URL = 'http://fakehost/test/page.html'; // as in Readability's own tests
+
+/** @return array<string, callable(string): ?string> each gives the content of the article, null when it finds none */
+function articleExtractors(): array
+{
+    $extractors = [
+        'fasthtmlparser' => static fn (string $page): ?string => HtmlDocument::parse($page, ARTICLE_URL)->article()?->content,
+        'fivefilters/readability.php' => static function (string $page): ?string {
+            $readability = new fivefilters\Readability\Readability(new fivefilters\Readability\Configuration(
+                fixRelativeURLs: true, originalURL: ARTICLE_URL));
+            try {
+                return $readability->parse($page)->content;
+            } catch (fivefilters\Readability\ParseException) {
+                return null;
+            }
+        },
+    ];
+    if (class_exists(andreskrey\Readability\Readability::class)) {
+        $extractors['andreskrey/readability.php'] = static function (string $page): ?string {
+            $configuration = new andreskrey\Readability\Configuration();
+            $configuration->setFixRelativeURLs(true)->setOriginalURL(ARTICLE_URL);
+            $readability = new andreskrey\Readability\Readability($configuration);
+            try {
+                $readability->parse($page);
+                return $readability->getContent();
+            } catch (andreskrey\Readability\ParseException) {
+                return null;
+            }
+        };
+    }
+    return $extractors;
+}
+
+/** @return array<string, array{string, string}> the test pages: name => [source, the text Readability.js gives] */
+function articlePages(): array
+{
+    $root = getenv('FHP_READABILITY_PAGES');
+    if ($root === false || !is_dir($root)) {
+        return [];
+    }
+    $pages = [];
+    foreach (glob("$root/*/source.html") as $file) {
+        $dir = dirname($file);
+        $pages[basename($dir)] = [file_get_contents($file), Html::toText(file_get_contents("$dir/expected.html"))];
+    }
+    ksort($pages, SORT_STRING);
+    return $pages;
+}
+
+/** @return list<string> */
+function f1Words(string $text): array
+{
+    return preg_split('/\W+/u', mb_strtolower($text), -1, PREG_SPLIT_NO_EMPTY);
+}
+
+/** How much the words of the text are those of the expected one (F1 of the bags of words). */
+function f1(string $actual, string $expected): float
+{
+    $a = f1Words($actual);
+    $e = f1Words($expected);
+    if ($a === [] && $e === []) {
+        return 1.0;
+    }
+    $bag = array_count_values($e);
+    $common = 0;
+    foreach ($a as $w) {
+        if (($bag[$w] ?? 0) > 0) {
+            $bag[$w]--;
+            $common++;
+        }
+    }
+    return $common === 0 ? 0.0 : 2 * $common / (count($a) + count($e));
+}
+
+/** @param array<string, array{string, string}> $pages */
+function articlePagesBench(array $pages, float $seconds): void
+{
+    $extractors = articleExtractors();
+
+    // what each one finds: the articles, and how close their text is to the one of Readability.js
+    echo "The article of a page (Readability) on the " . count($pages) . " test pages of Mozilla Readability:\n\n";
+    echo "| | " . implode(' | ', array_keys($extractors)) . " |\n|---|" . implode('|', array_fill(0, count($extractors), '---:')) . "|\n";
+    $found = [];
+    $f1 = [];
+    $all = [];
+    foreach ($extractors as $name => $extract) {
+        $found[$name] = 0;
+        $sum = 0.0;
+        foreach ($pages as [$page, $expected]) {
+            $content = $extract($page);
+            $found[$name] += $content === null ? 0 : 1;
+            $sum += f1($content === null ? '' : Html::toText($content), $expected);
+        }
+        $f1[$name] = sprintf('%.3f', $sum / count($pages));
+        // all the pages one after another: the median of 3 rounds after one to warm up
+        $rounds = [];
+        for ($r = 0; $r < 4; $r++) {
+            gc_collect_cycles();
+            $t = hrtime(true);
+            foreach ($pages as [$page]) {
+                $extract($page);
+            }
+            $rounds[] = (hrtime(true) - $t) / 1000;
+        }
+        array_shift($rounds);
+        sort($rounds);
+        $all[$name] = fmt($rounds[1]);
+    }
+    echo '| articles found | ' . implode(' | ', $found) . " |\n";
+    echo '| text like Readability.js (mean F1 of words) | ' . implode(' | ', $f1) . " |\n";
+    echo '| all ' . count($pages) . ' pages, time | ' . implode(' | ', $all) . " |\n\n";
+
+    echo "Time and the memory at the peak of a call (fasthtmlparser: parse + article(); the memory of the libxml / lexbor DOM\n";
+    echo "the others build is not counted by PHP):\n\n";
+    echo '| Page | ' . implode(' | ', array_keys($extractors)) . ' | ' . implode(' | ', array_map(static fn (string $n): string => "$n memory", array_keys($extractors))) . " |\n";
+    echo '|---|' . implode('|', array_fill(0, 2 * count($extractors), '---:')) . "|\n";
+    foreach (['hukumusume', 'ietf-1', 'medicalnewstoday', 'telegraph', 'wikipedia-4', 'yahoo-2'] as $name) {
+        if (!isset($pages[$name])) {
+            continue;
+        }
+        $page = $pages[$name][0];
+        $times = [];
+        $memory = [];
+        foreach ($extractors as $extract) {
+            $times[] = fmt(measure(static fn () => $extract($page), $seconds));
+            $memory[] = fmtBytes(peakMemory(static fn () => $extract($page)));
+        }
+        echo "| $name, " . fmtBytes(strlen($page)) . ' | ' . implode(' | ', $times) . ' | ' . implode(' | ', $memory) . " |\n";
+    }
+    echo "\n";
+
+    // the quick test of a page
+    $t = [];
+    foreach ([
+        'fasthtmlparser' => static fn (string $page): bool => HtmlDocument::parse($page)->isProbablyReadable(),
+        'fivefilters/readability.php' => static fn (string $page): bool => fivefilters\Readability\Readerable::isProbablyReaderable(
+            Dom\HTMLDocument::createFromString($page, LIBXML_NOERROR)),
+    ] as $name => $test) {
+        $readable = 0;
+        $rounds = [];
+        for ($r = 0; $r < 4; $r++) {
+            $readable = 0;
+            $start = hrtime(true);
+            foreach ($pages as [$page]) {
+                $readable += $test($page) ? 1 : 0;
+            }
+            $rounds[] = (hrtime(true) - $start) / 1000;
+        }
+        array_shift($rounds);
+        sort($rounds);
+        $t[] = "$name " . fmt($rounds[1]) . " ($readable readable)";
+    }
+    echo 'isProbablyReadable (parse included), all ' . count($pages) . ' pages: ' . implode(', ', $t) . "\n\n";
+}
+
 function main(array $argv): void
 {
     $books = read('books/index.html');
@@ -505,6 +676,10 @@ function main(array $argv): void
     }
     if ($only === null || $only === 'jsonld') {
         jsonLdPagesBench($jsonLdPages, $seconds);
+    }
+    $articlePages = $only === null || $only === 'article' ? articlePages() : [];
+    if ($articlePages !== []) {
+        articlePagesBench($articlePages, $seconds);
     }
 }
 

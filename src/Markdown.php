@@ -1435,7 +1435,7 @@ final class Markdown
         if ($classes === '') {
             return '';
         }
-        foreach (preg_split('/' . Chars::UNICODE_SPACE . '+/', $classes) as $name) {
+        foreach (preg_split('/' . Chars::UNICODE_SPACE . '++/', $classes) as $name) {
             if (strncasecmp($name, 'language-', 9) === 0) {
                 $prefix = 9;
             } elseif (strncasecmp($name, 'lang-', 5) === 0) {

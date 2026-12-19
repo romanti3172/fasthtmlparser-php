@@ -12,6 +12,7 @@
     "require-dev": {
         "league/html-to-markdown": "^5.2",
         "ezyang/htmlpurifier": "^4.18",
-        "symfony/html-sanitizer": "^7.3"
+        "symfony/html-sanitizer": "^7.3",
+        "fivefilters/readability.php": "^4.1"
     }
 }
