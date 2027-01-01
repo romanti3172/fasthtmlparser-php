@@ -3,21 +3,25 @@
 [![CI](https://github.com/romanti3172/fasthtmlparser-php/actions/workflows/ci.yml/badge.svg)](https://github.com/romanti3172/fasthtmlparser-php/actions/workflows/ci.yml)
 [![Packagist](https://img.shields.io/packagist/v/z3l/fasthtmlparser)](https://packagist.org/packages/z3l/fasthtmlparser)
 
-**Website:** [fasthtmlparser.com](https://fasthtmlparser.com): try the parser on any page, documentation and every language.
-
 PHP port of [z3l.FastHtmlParser](https://github.com/romanti3172/z3l.FastHtmlParser): a fast HTML / XML parser for
 scraping, with **XPath 1.0** and **CSS selectors**. It is built for extracting data, not for building a DOM: a page
 becomes a flat list of tags that hold only positions in the source. Text, attributes and entities are read when you
 ask for them, and the values are substrings of the page.
 
-Ported so far: the parser, attributes (`attributes()` too), HTML5 entities, visible text and text with line breaks,
-`find` / `findAll`, navigation, links, XPath 1.0, CSS selectors, the one-call shortcuts, **forms** (`form()`,
-`forms()`, the fields a browser submits), **HTML to Markdown** (`markdown()`), the **HTML sanitizer** (`sanitize()`)
-**JSON-LD** (`jsonLd()`, schema.org structured data) and **article extraction** (`article()`, by the method of
-Mozilla's Readability): everything the .NET version has. There are also ports for
-[Go](https://github.com/romanti3172/fasthtmlparser), [JavaScript](https://github.com/romanti3172/fasthtmlparser-js),
-[Rust](https://github.com/romanti3172/fasthtmlparser-rs), [Python](https://github.com/romanti3172/fasthtmlparser-py)
-and [Java](https://github.com/romanti3172/fasthtmlparser-java).
+**[fasthtmlparser.com](https://fasthtmlparser.com)** · [Documentation](https://fasthtmlparser.com/docs) · [Benchmarks](#benchmarks) · [License](#license)
+
+## Features
+
+- **CSS selectors and XPath 1.0**: `$doc->css(...)`, `$doc->xpath(...)`, compiled and cached.
+- **Text as a reader sees it**, attributes decoded, links made absolute.
+- **Forms** as a browser submits them: `$form->fields(null)`.
+- **HTML to Markdown** with tables, lists and code blocks: `$doc->markdown()`.
+- **Article extraction** by the method of Mozilla's Readability: `$doc->article()`.
+- **HTML sanitizer** for untrusted markup: `$doc->sanitize()`.
+- **JSON-LD**: the schema.org products, prices and articles of a page: `$doc->jsonLd()`.
+- **The same results** as the .NET original and the ports to [other languages](https://fasthtmlparser.com/#languages), checked on the same test pages.
+
+## Install
 
 ```
 composer require z3l/fasthtmlparser
@@ -25,6 +29,31 @@ composer require z3l/fasthtmlparser
 
 No dependencies. PHP 8.1 or later. With `ext-mbstring` (installed almost everywhere) names and `lower-case()` /
 `upper-case()` fold non-ASCII letters too; without it they fold ASCII only.
+
+## Quick start
+
+```php
+use Z3l\FastHtmlParser\HtmlDocument;
+
+$html = '<article class="book"><h3><a href="b/1">A Light in the Attic</a></h3><p class="price">£51.77</p></article>';
+$doc = HtmlDocument::parse($html, 'https://example.com/');
+
+foreach ($doc->css('article.book') as $book) {
+    $link = $book->cssFirst('h3 a');
+    echo $link->text(), ' ', $link->href(), ' ', $book->cssFirst('p.price')->text(), "\n";
+}
+echo $doc->markdown();
+```
+
+## Documentation
+
+- [Documentation](https://fasthtmlparser.com/docs) and [guides](https://fasthtmlparser.com/guides): HTML to Markdown, article
+  extraction, JSON-LD.
+- Try it without installing: [the tag tree, CSS and XPath of any page](https://fasthtmlparser.com/#try), [a page as Markdown for RAG](https://fasthtmlparser.com/html-to-markdown-for-rag).
+- Below: [the API in one page](#the-api-in-one-page), [forms](#forms), [markdown](#markdown), [sanitizing HTML](#sanitizing-html), [structured data (JSON-LD)](#structured-data-json-ld), [article extraction](#article-extraction),
+  [benchmarks](#benchmarks).
+
+## The API in one page
 
 ```php
 use Z3l\FastHtmlParser\{Attr, Html, HtmlDocument, Query, Tag, XPathQuery};
@@ -465,10 +494,11 @@ Releases: push a tag `v<version>`; Packagist reads the version from the tag.
 
 ## License
 
-Same terms as [z3l.FastHtmlParser](https://github.com/romanti3172/z3l.FastHtmlParser): the
-[PolyForm Small Business License 1.0.0](https://polyformproject.org/licenses/small-business/1.0.0)
-(SPDX `PolyForm-Small-Business-1.0.0`), free for individuals and for companies with fewer than 100 people and
-under about USD 1 million revenue, including commercial use; see [LICENSE.md](LICENSE.md).
-Larger companies need a one-time [commercial license](https://github.com/romanti3172/z3l.FastHtmlParser/blob/main/COMMERCIAL-LICENSE.md)
-(USD 1,000, all z3l libraries): [pricing](https://fasthtmlparser.com/#pricing).
-Source-available, not an OSI open-source license.
+**Source-available.** Free for individuals and for companies with fewer than 100 people and under about USD 1 million
+annual revenue, commercial use included. Larger organizations pay once: USD 1,000 for every z3l library, all versions
+([commercial license](https://github.com/romanti3172/z3l.FastHtmlParser/blob/main/COMMERCIAL-LICENSE.md),
+[pricing](https://fasthtmlparser.com/#pricing)).
+
+The free part is the [PolyForm Small Business License 1.0.0](https://polyformproject.org/licenses/small-business/1.0.0)
+(SPDX `PolyForm-Small-Business-1.0.0`) with additional permissions: see [LICENSE.md](LICENSE.md). It is not an
+OSI open-source license.
